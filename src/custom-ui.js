@@ -1,0 +1,575 @@
+// Pestaña "Cajas a medida": editor 2D + propiedades + descargas.
+
+import { ShapeEditor, TOOL_HINTS } from './editor.js';
+import {
+  DEFAULT_CUSTOM, SHAPE_TYPES, exampleShapes, newShapeId, customDimensions,
+  validateShapes, fitToShapes, shapeSize, placeNewShape, printedVolume, overlapsOthers, resizePolygon, sanitizeDesign, designFile, SIDES,
+  isLightBox,
+} from './core/custom.js';
+import { DENSITY, HEIGHT_UNIT, LIP_HEIGHT } from './core/spec.js';
+import { toSTL, to3MF, normalizePositions } from './core/export.js';
+import { defaultPhotoDepth, photoSummary, usesSaddles, defaultSaddles, stopEnds } from './core/photo.js';
+import { initPhotoDialog } from './photo-dialog.js';
+
+const isPhoto = (s) => s?.type === 'camera' || s?.type === 'lens';
+
+export function initCustom({ state, viewer, worker, save, isActive, fmt, download }) {
+  const $ = (sel) => document.querySelector(sel);
+  state.custom = {
+    opts: { ...DEFAULT_CUSTOM, ...state.custom?.opts },
+    shapes: Array.isArray(state.custom?.shapes) ? state.custom.shapes : exampleShapes(),
+    name: state.custom?.name ?? '',
+    mode: state.custom?.mode === 'photo' ? 'photo' : 'free',
+    // ya se ha respondido «¿para qué es esta caja?»
+    chosen: state.custom?.chosen === true,
+  };
+  const C = state.custom;
+  const form = $('#custom-controls');
+  let requestId = 0;
+  let timer = null;
+  let last = null;
+  let selected = null;
+
+  // ---------- historial (deshacer / rehacer) ----------
+  const history = [JSON.stringify({ shapes: C.shapes, opts: C.opts })];
+  let cursor = 0;
+  function commit() {
+    const snap = JSON.stringify({ shapes: C.shapes, opts: C.opts });
+    if (snap === history[cursor]) return;
+    history.splice(cursor + 1);
+    history.push(snap);
+    if (history.length > 100) history.shift();
+    cursor = history.length - 1;
+    updateUndo();
+  }
+  function restore(i) {
+    cursor = i;
+    const { shapes, opts } = JSON.parse(history[i]);
+    C.shapes = shapes;
+    Object.assign(C.opts, opts);
+    writeForm();
+    editor.setShapes(C.shapes);
+    editor.setDims(customDimensions(C.opts));
+    renderProps();
+    renderList();
+    updateUndo();
+    schedule();
+  }
+  function updateUndo() {
+    $('#ed-undo').disabled = cursor <= 0;
+    $('#ed-redo').disabled = cursor >= history.length - 1;
+  }
+  $('#ed-undo').addEventListener('click', () => cursor > 0 && restore(cursor - 1));
+  $('#ed-redo').addEventListener('click', () => cursor < history.length - 1 && restore(cursor + 1));
+  window.addEventListener('keydown', (e) => {
+    if (!isActive() || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+    if (document.querySelector('dialog[open]')) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    e.preventDefault();
+    if (e.shiftKey) { if (cursor < history.length - 1) restore(cursor + 1); }
+    else if (cursor > 0) restore(cursor - 1);
+  });
+
+  // ---------- editor ----------
+  const editor = new ShapeEditor($('#editor-canvas'), {
+    newId: () => newShapeId(C.shapes),
+    onTool: (tool) => onTool(tool),
+    onChange: (shapes, isCommit) => {
+      C.shapes = shapes;
+      renderList();
+      renderProps();
+      schedule();
+      if (isCommit) commit();
+    },
+    onSelect: (id) => {
+      selected = id;
+      renderList();
+      renderProps();
+    },
+  });
+
+  const setTool = (tool) => editor.setTool(tool);
+  function onTool(tool) {
+    for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+    $('#editor-hint').textContent = TOOL_HINTS[tool];
+  }
+  for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
+  const TOOL_KEYS = { v: 'select', r: 'rect', c: 'circle', p: 'polygon', l: 'draw', d: 'finger' };
+  window.addEventListener('keydown', (e) => {
+    if (!isActive() || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const tool = TOOL_KEYS[e.key.toLowerCase()];
+    if (dialog.isOpen()) return;
+    if (tool && (C.mode !== 'photo' || tool === 'select' || tool === 'finger')) setTool(tool);
+  });
+
+  // ---------- formulario de la caja ----------
+  function writeForm() {
+    for (const el of form.querySelectorAll('[data-copt]')) {
+      const v = C.opts[el.dataset.copt];
+      if (el.type === 'checkbox') el.checked = !!v;
+      else el.value = v;
+    }
+    $('#custom-name').value = C.name;
+    for (const el of form.querySelectorAll('[data-cmode]')) el.checked = el.value === C.mode;
+    document.body.dataset.cmode = C.mode;
+    for (const el of form.querySelectorAll('[data-wall]')) el.checked = !C.opts.open?.[el.dataset.wall];
+    syncHints();
+  }
+
+  function syncHints() {
+    const d = customDimensions(C.opts);
+    const allOpen = Object.values(d.open).every(Boolean);
+    $('#custom-walls-toggle').textContent = allOpen ? 'Poner todas' : 'Quitar todas';
+    $('#custom-height-hint').textContent =
+      `${fmt(d.width)} × ${fmt(d.depth)} mm por fuera · huecos de hasta ${fmt(d.maxDepth)} mm de hondo` +
+      (C.opts.lip && !isLightBox(C.opts, C.shapes) ? ` · ${fmt(LIP_HEIGHT)} mm de labio encima` : '');
+    document.body.dataset.cmagnets = String(!!C.opts.magnets);
+    // sillas: la opción de caja vacía solo aparece si hay algún objetivo sobre sillas
+    const light = isLightBox(C.opts, C.shapes);
+    document.body.dataset.csaddles = String(C.shapes.some(usesSaddles));
+    document.body.dataset.clight = String(light);
+    if (light) $('#custom-height-hint').textContent += ` · caja vacía con borde de ${fmt(Math.min(C.opts.rimUnits, C.opts.heightUnits) * HEIGHT_UNIT)} mm`;
+  }
+
+  form.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.id === 'custom-name') { C.name = el.value.slice(0, 60); save(); return; }
+    if (el.dataset.cmode !== undefined) { setMode(el.value); return; }
+    if (el.dataset.wall) {
+      C.opts.open = { ...DEFAULT_CUSTOM.open, ...C.opts.open, [el.dataset.wall]: !el.checked };
+      syncHints();
+      editor.setDims(customDimensions(C.opts));
+      schedule();
+      commit();
+      return;
+    }
+    const key = el.dataset.copt;
+    if (!key) return;
+    if (el.type === 'checkbox') C.opts[key] = el.checked;
+    else {
+      const v = parseFloat(el.value);
+      if (!Number.isFinite(v)) return;
+      const integer = el.step === '1';
+      let val = integer ? Math.round(v) : v;
+      if (el.min !== '') val = Math.max(parseFloat(el.min), val);
+      if (el.max !== '') val = Math.min(parseFloat(el.max), val);
+      C.opts[key] = val;
+    }
+    syncHints();
+    editor.setDims(customDimensions(C.opts));
+    schedule();
+    commitSoon();
+  });
+
+  let commitTimer = null;
+  function commitSoon() {
+    clearTimeout(commitTimer);
+    commitTimer = setTimeout(commit, 600);
+  }
+
+  $('#custom-walls-toggle').addEventListener('click', () => {
+    const allOpen = Object.values(customDimensions(C.opts).open).every(Boolean);
+    C.opts.open = Object.fromEntries(Object.keys(DEFAULT_CUSTOM.open).map((k) => [k, !allOpen]));
+    writeForm();
+    editor.setDims(customDimensions(C.opts));
+    schedule();
+    commit();
+  });
+
+  // tamaño mínimo en celdas, altura suficiente (solo sube) y formas centradas
+  function applyFit() {
+    const fit = fitToShapes(C.shapes, C.opts);
+    if (!fit) return;
+    C.opts.cellsX = Math.min(12, fit.cellsX);
+    C.opts.cellsY = Math.min(12, fit.cellsY);
+    C.opts.heightUnits = Math.max(C.opts.heightUnits, fit.heightUnits);
+    C.shapes = C.shapes.map((s) => ({ ...s, x: Math.round((s.x + fit.dx) * 100) / 100, y: Math.round((s.y + fit.dy) * 100) / 100 }));
+    writeForm();
+    editor.setDims(customDimensions(C.opts));
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+  }
+  $('#custom-fit').addEventListener('click', applyFit);
+
+  /** En modo fotografía la caja crece sola si una cámara u objetivo no cabe. */
+  function growIfNeeded() {
+    if (C.mode !== 'photo') return;
+    const d = customDimensions(C.opts);
+    const tooBig = C.shapes.some((s) => (s.depth > d.maxDepth + 1e-6) || validateShapes([s], C.opts).some((w) => w.text.includes('se sale')));
+    if (tooBig) applyFit();
+  }
+
+  /** Si una cámara u objetivo ha crecido y pisa a otro, se recoloca; luego la caja crece si hace falta. */
+  function makeRoom(id) {
+    const s = C.shapes.find((x) => x.id === id);
+    if (s && C.mode === 'photo' && overlapsOthers(s, C.shapes, C.opts)) {
+      const others = C.shapes.filter((x) => x.id !== id);
+      editor.update(id, placeNewShape(others, s, C.opts));
+    }
+    growIfNeeded();
+  }
+
+  function setMode(mode) {
+    C.mode = mode === 'photo' ? 'photo' : 'free';
+    C.chosen = true;
+    document.body.dataset.cmode = C.mode;
+    if (C.mode === 'photo') {
+      // el equipo fotográfico agradece algo más de holgura
+      if (C.opts.clearance === DEFAULT_CUSTOM.clearance) C.opts.clearance = 1;
+      // las formas de ejemplo (destornillador…) no pintan nada aquí
+      if (JSON.stringify(C.shapes) === JSON.stringify(exampleShapes())) {
+        C.shapes = [];
+        selected = null;
+        editor.setShapes(C.shapes);
+      }
+      if (editor.tool !== 'select' && editor.tool !== 'finger') setTool('select');
+    }
+    writeForm();
+    editor.setDims(customDimensions(C.opts));
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+  }
+
+  /** Añade una cámara u objetivo (ya medido) donde la caja salga más pequeña. */
+  function addPhoto(shape) {
+    const s = { ...shape, depth: shape.depth ?? defaultPhotoDepth(shape) };
+    editor.add({ ...s, ...placeNewShape(C.shapes, s, C.opts) });
+    growIfNeeded();
+  }
+
+  const dialog = initPhotoDialog({
+    fmt,
+    onChoose: (mode) => setMode(mode),
+    onAdd: (shape) => addPhoto(shape),
+    onUpdate: (id, shape) => {
+      editor.update(id, shape);
+      makeRoom(id);
+      renderProps();
+    },
+  });
+  $('#photo-add').addEventListener('click', () => dialog.catalog());
+  $('#photo-add-top').addEventListener('click', () => dialog.catalog());
+  $('#shape-edit-plan').addEventListener('click', () => {
+    const s = C.shapes.find((x) => x.id === selected);
+    if (isPhoto(s)) dialog.plan(structuredClone(s), { editId: s.id });
+  });
+  $('#design-new').addEventListener('click', () => {
+    if (C.shapes.length && !window.confirm('Se vaciará el diseño actual. Si quieres conservarlo, pulsa «Guardar» antes. ¿Empezar una caja nueva?')) return;
+    C.shapes = [];
+    C.name = '';
+    C.opts = { ...DEFAULT_CUSTOM };
+    C.mode = 'free';
+    C.chosen = false;
+    selected = null;
+    writeForm();
+    editor.setDims(customDimensions(C.opts));
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+    dialog.start();
+  });
+
+  // añadir formas con medidas exactas, en el centro de la caja
+  for (const b of document.querySelectorAll('[data-add]')) {
+    b.addEventListener('click', () => {
+      const d = customDimensions(C.opts);
+      const c = { x: Math.round(d.width / 2 * 2) / 2, y: Math.round(d.depth / 2 * 2) / 2, depth: Math.min(10, d.maxDepth) };
+      const t = b.dataset.add;
+      if (t === 'rect') editor.add({ type: 'rect', w: 30, h: 20, r: 1, ...c });
+      if (t === 'circle') editor.add({ type: 'circle', d: 20, ...c });
+      if (t === 'finger') editor.add({ type: 'finger', d: 18, ...c });
+      setTool('select');
+      // lleva el foco al ancho para escribir la medida directamente
+      setTimeout(() => $(`[data-prop="${t === 'rect' ? 'w' : 'd'}"]`)?.select(), 0);
+    });
+  }
+
+  // ---------- propiedades de la forma seleccionada ----------
+  const propsBox = $('#shape-props');
+  function renderProps() {
+    const s = C.shapes.find((x) => x.id === selected);
+    propsBox.hidden = !s;
+    if (!s) return;
+    propsBox.dataset.type = s.type;
+    $('#shape-props-title').textContent = SHAPE_TYPES[s.type];
+    const size = shapeSize(s);
+    const values = { ...s, name: s.name ?? '', w: s.type === 'polygon' ? size.w : s.w, h: s.type === 'polygon' ? size.h : s.h, r: s.r ?? 0, rot: s.rot ?? 0 };
+    for (const el of propsBox.querySelectorAll('[data-prop]')) {
+      if (el.type === 'radio') { el.checked = el.value === (s[el.dataset.prop] ?? (el.dataset.prop === 'support' ? 'cradle' : undefined)); continue; }
+      if (document.activeElement === el) continue; // no pisar lo que se está escribiendo
+      const v = values[el.dataset.prop];
+      el.value = typeof v === 'number' ? Math.round(v * 100) / 100 : v ?? '';
+    }
+    const w = validateShapes([s], C.opts);
+    $('#shape-warn').textContent = w.map((x) => x.text).join(' ');
+    if (isPhoto(s)) $('#photo-summary').textContent = photoSummary(s, fmt);
+    $('#shape-support').hidden = !(s.type === 'lens' && s.orient === 'horizontal');
+    $('#shape-stops').hidden = !usesSaddles(s);
+    for (const cb of propsBox.querySelectorAll('[data-stop]')) cb.checked = stopEnds(s)[cb.dataset.stop];
+  }
+
+  propsBox.addEventListener('input', (e) => {
+    const el = e.target;
+    const key = el.dataset.prop;
+    const s = C.shapes.find((x) => x.id === selected);
+    if (el.dataset.stop && s) {
+      editor.update(s.id, { stops: { ...stopEnds(s), [el.dataset.stop]: el.checked } });
+      makeRoom(s.id);
+      return;
+    }
+    if (!key || !s) return;
+    if (key === 'name') { editor.update(s.id, { name: el.value.slice(0, 40) }, false); commitSoon(); return; }
+    if (key === 'support') {
+      // el mismo objetivo, sujeto de otra forma: no cambian sus medidas
+      const patch = el.value === 'saddles'
+        ? { support: 'saddles', saddles: s.saddles?.length ? s.saddles : defaultSaddles(s), stops: s.stops ?? true }
+        : { support: 'cradle' };
+      editor.update(s.id, patch);
+      makeRoom(s.id);
+      return;
+    }
+    if (key === 'orient') {
+      const next = { ...s, orient: el.value };
+      // si la profundidad era la recomendada, se recalcula para la nueva postura
+      const depth = s.depth === defaultPhotoDepth(s) ? defaultPhotoDepth(next) : s.depth;
+      editor.update(s.id, { orient: el.value, depth });
+      makeRoom(s.id);
+      return;
+    }
+    const v = parseFloat(el.value);
+    if (!Number.isFinite(v)) return;
+    let patch;
+    if (s.type === 'polygon' && (key === 'w' || key === 'h')) {
+      const size = shapeSize(s);
+      const resized = resizePolygon(s, key === 'w' ? Math.max(0.5, v) : size.w, key === 'h' ? Math.max(0.5, v) : size.h);
+      patch = { points: resized.points };
+    } else {
+      const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1 }[key];
+      patch = { [key]: min !== undefined ? Math.max(min, v) : v };
+    }
+    editor.update(s.id, patch, false);
+    commitSoon();
+  });
+
+  // al terminar de escribir una medida, la caja crece si hace falta
+  propsBox.addEventListener('change', (e) => {
+    if (e.target.type === 'number' && isPhoto(C.shapes.find((x) => x.id === selected))) makeRoom(selected);
+  });
+
+  $('#shape-dup').addEventListener('click', () => {
+    const s = C.shapes.find((x) => x.id === selected);
+    if (!s) return;
+    const { id, ...rest } = s;
+    editor.add({ ...structuredClone(rest), name: `${s.name || SHAPE_TYPES[s.type]} (copia)`, x: s.x + 5, y: s.y - 5 });
+  });
+  $('#shape-del').addEventListener('click', () => {
+    if (!selected) return;
+    C.shapes = C.shapes.filter((x) => x.id !== selected);
+    selected = null;
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+  });
+
+  // ---------- lista de formas ----------
+  function renderList() {
+    const ul = $('#shape-list');
+    ul.innerHTML = '';
+    if (!C.shapes.length) {
+      ul.innerHTML = '<li class="empty">Todavía no hay huecos. Dibuja uno en el editor o añádelo con medidas.</li>';
+      return;
+    }
+    for (const s of C.shapes) {
+      const li = document.createElement('li');
+      li.className = s.id === selected ? 'is-selected' : '';
+      const size = shapeSize(s);
+      const dims = isPhoto(s) ? photoSummary(s, fmt)
+        : `${s.type === 'circle' || s.type === 'finger' ? `Ø ${fmt(s.d)}` : `${fmt(size.w)} × ${fmt(size.h)}`} mm`;
+      li.innerHTML = `<button type="button"><b></b><small>${SHAPE_TYPES[s.type]} · ${dims} · ${fmt(s.depth)} mm de hondo</small></button>`;
+      li.querySelector('b').textContent = s.name || SHAPE_TYPES[s.type];
+      li.querySelector('button').addEventListener('click', () => editor.select(s.id));
+      ul.appendChild(li);
+    }
+  }
+
+  // ---------- generación ----------
+  function schedule() {
+    syncHints();
+    save();
+    clearTimeout(timer);
+    timer = setTimeout(build, 200);
+  }
+
+  function build() {
+    requestId++;
+    if (isActive()) $('#status').hidden = false;
+    worker.postMessage({ kind: 'custom', requestId, customOpts: C.opts, shapes: C.shapes });
+  }
+
+  function onResult(res) {
+    if (res.requestId !== requestId) return;
+    if (isActive()) $('#status').hidden = true;
+    const err = $('#error');
+    if (res.error) {
+      if (isActive()) { err.textContent = res.error; err.hidden = false; }
+      return;
+    }
+    if (isActive()) err.hidden = true;
+    last = res;
+    if (isActive()) show();
+    renderSummary();
+  }
+
+  function show() {
+    if (!last) return;
+    const d = last.dims;
+    viewer.showModel({
+      geometry: last.geometries[0],
+      key: `custom:${last.opts.cellsX}x${last.opts.cellsY}x${last.opts.heightUnits}`,
+      box: { x0: 0.25, y0: 0.25, x1: 0.25 + d.width, y1: 0.25 + d.depth, z: d.height },
+    });
+  }
+
+  function wallsText(open) {
+    const off = Object.keys(SIDES).filter((k) => open?.[k]);
+    if (!off.length) return 'en los cuatro lados';
+    if (off.length === 4) return 'sin paredes';
+    return `sin pared ${off.map((k) => SIDES[k]).join(', ')}`.replace(/, ([^,]*)$/, ' y $1');
+  }
+
+  const grams = (v) => (v / 1000) * DENSITY[state.material];
+
+  function renderSummary() {
+    if (!last) return;
+    const { dims: d, opts: o, geometries, warnings } = last;
+    const light = isLightBox(o, C.shapes);
+    $('#custom-summary').innerHTML = `
+      <div class="kpis">
+        <div><b>${o.cellsX} × ${o.cellsY}</b><span>celdas</span></div>
+        <div><b>${C.shapes.length}</b><span>${C.shapes.length === 1 ? 'hueco' : 'huecos'}</span></div>
+        <div><b>${fmt(grams(printedVolume(geometries[0].volume, geometries[0].area ?? 0)), 0)} g</b><span>${state.material}, 15 % relleno</span></div>
+      </div>
+      <dl class="facts">
+        ${light
+          ? `<dt>Exterior</dt><dd>${fmt(d.width)} × ${fmt(d.depth)} × ${fmt(geometries[0].maxZ ?? d.height, 1)} mm</dd>
+        <dt>Tipo</dt><dd>vacía, sillas y borde de ${fmt(Math.min(o.rimUnits, o.heightUnits) * HEIGHT_UNIT)} mm</dd>`
+          : `<dt>Exterior</dt><dd>${fmt(d.width)} × ${fmt(d.depth)} × ${fmt(d.height, 2)} mm</dd>
+        <dt>Altura</dt><dd>${o.heightUnits} u (${fmt(o.heightUnits * HEIGHT_UNIT)} mm)${o.lip ? ' + labio' : ''}</dd>
+        <dt>Hondo máx.</dt><dd>${fmt(d.maxDepth)} mm</dd>`}
+        <dt>Holgura</dt><dd>${fmt(o.clearance, 2)} mm por lado</dd>
+        <dt>Paredes</dt><dd>${wallsText(d.open)}</dd>
+      </dl>`;
+    $('#custom-warnings').innerHTML = '';
+    for (const w of warnings) {
+      const li = document.createElement('li');
+      li.textContent = w.text;
+      $('#custom-warnings').appendChild(li);
+    }
+  }
+
+  // ---------- diseño: guardar / abrir ----------
+  const slug = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+  $('#design-save').addEventListener('click', () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(designFile(C), null, 2));
+    download(bytes, `${slug(C.name) || 'caja-a-medida'}.gridfinity.json`, 'application/json');
+  });
+
+  $('#design-open').addEventListener('click', () => $('#design-file').click());
+  $('#design-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 2_000_000) throw new Error('El archivo es demasiado grande para ser un diseño.');
+      const data = sanitizeDesign(JSON.parse(await file.text()));
+      C.opts = data.opts;
+      C.shapes = data.shapes;
+      C.name = data.name;
+      C.mode = data.mode;
+      C.chosen = true;
+      state.custom = C;
+      selected = null;
+      writeForm();
+      editor.setDims(customDimensions(C.opts));
+      editor.setShapes(C.shapes);
+      renderList();
+      renderProps();
+      schedule();
+      commit();
+    } catch (err) {
+      $('#error').textContent = `No se pudo abrir el diseño: ${err.message}`;
+      $('#error').hidden = false;
+    }
+  });
+
+  $('#design-clear').addEventListener('click', () => {
+    if (!C.shapes.length) return;
+    C.shapes = [];
+    selected = null;
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+  });
+
+  // ---------- descargas ----------
+  function copies() {
+    const v = Math.round(parseFloat($('#custom-copies').value));
+    return Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 1;
+  }
+  function fileName() {
+    const o = last.opts;
+    const parts = [`gridfinity-a-medida-${o.cellsX}x${o.cellsY}x${o.heightUnits}u`];
+    if (slug(C.name)) parts.push(slug(C.name));
+    if (o.magnets) parts.push('imanes');
+    if (copies() > 1) parts.push(`imprimir-x${copies()}`);
+    return parts.join('-');
+  }
+  function exportObject() {
+    const g = last.geometries[0];
+    return { name: fileName(), count: copies(), positions: normalizePositions(g.positions), indices: g.indices };
+  }
+  $('#custom-dl-stl').addEventListener('click', () => {
+    if (!last) return;
+    const o = exportObject();
+    download(toSTL(o.positions, o.indices, o.name), `${o.name}.stl`, 'model/stl');
+  });
+  $('#custom-dl-3mf').addEventListener('click', () => {
+    if (!last) return;
+    const o = exportObject();
+    download(to3MF([o], { copies: true }), `${o.name}.3mf`, 'model/3mf');
+  });
+
+  // ---------- arranque ----------
+  writeForm();
+  editor.setDims(customDimensions(C.opts));
+  editor.setShapes(C.shapes);
+  setTool('select');
+  renderList();
+  renderProps();
+  updateUndo();
+
+  return {
+    /** Al entrar en la pestaña: si la caja es nueva, pregunta para qué es. */
+    activate: () => { if (!C.chosen && !dialog.isOpen()) dialog.start(); },
+    onResult,
+    show: () => { editor.render(); show(); },
+    build,
+    hasResult: () => !!last,
+    refreshMaterial: renderSummary,
+  };
+}

@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gridfinity Studio</title>
+    <meta name="description" content="Generador de rejillas Gridfinity a medida de tu cajón, divididas para tu impresora 3D." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8833a'/%3E%3Cpath d='M8 8h7v7H8zM17 8h7v7h-7zM8 17h7v7H8zM17 17h7v7h-7z' fill='%23fff'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Gridfinity Studio</span>
+      </div>
+      <nav class="tabs" aria-label="Herramientas">
+        <button class="tab" type="button" data-tab="baseplate">Rejilla</button>
+        <button class="tab" type="button" data-tab="bins">Cajas</button>
+        <button class="tab" type="button" data-tab="custom">Cajas a medida</button>
+      </nav>
+    </header>
+
+    <main class="app">
+      <aside class="panel">
+        <form id="controls" data-panel="baseplate" autocomplete="off" onsubmit="return false">
+          <section class="group">
+            <h2>Tamaño</h2>
+            <div class="segmented" role="radiogroup" aria-label="Cómo definir el tamaño">
+              <label><input type="radio" name="mode" value="drawer" data-param="mode" checked /><span>Medir mi cajón</span></label>
+              <label><input type="radio" name="mode" value="cells" data-param="mode" /><span>Número de celdas</span></label>
+            </div>
+
+            <div class="when-drawer">
+              <div class="row two">
+                <label class="field">
+                  <span>Ancho interior</span>
+                  <span class="input"><input type="number" min="42" step="0.5" data-param="drawerWidth" /><em>mm</em></span>
+                </label>
+                <label class="field">
+                  <span>Fondo interior</span>
+                  <span class="input"><input type="number" min="42" step="0.5" data-param="drawerDepth" /><em>mm</em></span>
+                </label>
+              </div>
+              <label class="field">
+                <span>Holgura por lado <i class="hint" title="Espacio libre entre la rejilla y cada pared del cajón, para que entre sin forzar.">?</i></span>
+                <span class="input"><input type="number" min="0" max="5" step="0.1" data-param="clearance" /><em>mm</em></span>
+              </label>
+            </div>
+
+            <div class="when-cells">
+              <div class="row two">
+                <label class="field">
+                  <span>Celdas a lo ancho</span>
+                  <span class="input"><input type="number" min="1" max="40" step="1" data-param="cellsX" /><em>×42</em></span>
+                </label>
+                <label class="field">
+                  <span>Celdas a lo largo</span>
+                  <span class="input"><input type="number" min="1" max="40" step="1" data-param="cellsY" /><em>×42</em></span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <section class="group when-drawer">
+            <h2>Relleno sobrante</h2>
+            <label class="switch">
+              <input type="checkbox" data-param="fillPadding" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>
+                <strong>Rellenar el hueco hasta las paredes</strong>
+                <small>El espacio que no llega a una celda completa se convierte en un borde macizo para que la rejilla no se mueva.</small>
+              </span>
+            </label>
+
+            <div class="when-fill">
+              <div class="field">
+                <span>Cómo se imprime</span>
+                <div class="segmented small" role="radiogroup">
+                  <label><input type="radio" name="fillMode" value="attached" data-param="fillMode" /><span>Pegado a la rejilla</span></label>
+                  <label><input type="radio" name="fillMode" value="separate" data-param="fillMode" /><span>Pieza aparte</span></label>
+                </div>
+              </div>
+              <p class="note when-separate separate-note">
+                El relleno se imprime en tiras sueltas que colocas entre la rejilla y las paredes.
+                <button type="button" class="link" id="pad-to-back">Acumular todo al fondo</button>
+              </p>
+              <div class="field">
+                <span>Altura del relleno</span>
+                <div class="segmented small" role="radiogroup">
+                  <label><input type="radio" name="padHeightMode" value="flush" data-opt="padHeightMode" /><span>A ras de la rejilla</span></label>
+                  <label><input type="radio" name="padHeightMode" value="custom" data-opt="padHeightMode" /><span>Personalizada</span></label>
+                </div>
+              </div>
+              <div class="when-padcustom">
+                <label class="field">
+                  <span>Altura desde la base</span>
+                  <span class="input"><input type="number" min="0.6" max="200" step="0.5" data-opt="padHeight" /><em>mm</em></span>
+                </label>
+                <p class="note pad-hint" id="pad-hint"></p>
+              </div>
+            </div>
+
+            <div class="field">
+              <span>A lo ancho</span>
+              <div class="segmented small" role="radiogroup">
+                <label><input type="radio" name="alignX" value="start" data-param="alignX" /><span>Izquierda</span></label>
+                <label><input type="radio" name="alignX" value="center" data-param="alignX" checked /><span>Repartido</span></label>
+                <label><input type="radio" name="alignX" value="end" data-param="alignX" /><span>Derecha</span></label>
+              </div>
+            </div>
+            <div class="field">
+              <span>A lo largo</span>
+              <div class="segmented small" role="radiogroup">
+                <label><input type="radio" name="alignY" value="start" data-param="alignY" /><span>Delante</span></label>
+                <label><input type="radio" name="alignY" value="center" data-param="alignY" checked /><span>Repartido</span></label>
+                <label><input type="radio" name="alignY" value="end" data-param="alignY" /><span>Detrás</span></label>
+              </div>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Impresora</h2>
+            <label class="field">
+              <span>Modelo</span>
+              <select id="printer-preset"></select>
+            </label>
+            <div class="row three">
+              <label class="field">
+                <span>Cama X</span>
+                <span class="input"><input type="number" min="50" step="1" data-param="bedX" /><em>mm</em></span>
+              </label>
+              <label class="field">
+                <span>Cama Y</span>
+                <span class="input"><input type="number" min="50" step="1" data-param="bedY" /><em>mm</em></span>
+              </label>
+              <label class="field">
+                <span>Margen</span>
+                <span class="input"><input type="number" min="0" step="1" data-param="bedMargin" /><em>mm</em></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Estilo</h2>
+            <div class="styles" role="radiogroup" aria-label="Estilo de la rejilla">
+              <label class="style-card">
+                <input type="radio" name="style" value="frame" data-opt="style" checked />
+                <span class="style-icon frame" aria-hidden="true"></span>
+                <strong>Marco</strong>
+                <small>Ligero y rápido de imprimir</small>
+              </label>
+              <label class="style-card">
+                <input type="radio" name="style" value="magnets" data-opt="style" />
+                <span class="style-icon magnets" aria-hidden="true"></span>
+                <strong>Con imanes</strong>
+                <small>Los bins quedan sujetos</small>
+              </label>
+              <label class="style-card">
+                <input type="radio" name="style" value="solid" data-opt="style" />
+                <span class="style-icon solid" aria-hidden="true"></span>
+                <strong>Suelo macizo</strong>
+                <small>Más rígido y pesado</small>
+              </label>
+            </div>
+
+            <div class="when-floor row two">
+              <label class="field">
+                <span>Grosor del suelo</span>
+                <span class="input"><input type="number" min="1" max="10" step="0.1" data-opt="floorThickness" /><em>mm</em></span>
+              </label>
+            </div>
+            <div class="when-magnets">
+              <div class="row two">
+                <label class="field">
+                  <span>Ø hueco imán</span>
+                  <span class="input"><input type="number" min="3" max="10" step="0.1" data-opt="magnetDiameter" /><em>mm</em></span>
+                </label>
+                <label class="field">
+                  <span>Profundidad</span>
+                  <span class="input"><input type="number" min="0.5" max="6" step="0.1" data-opt="magnetDepth" /><em>mm</em></span>
+                </label>
+              </div>
+              <label class="check"><input type="checkbox" data-opt="lightenFloor" /> Vaciar el centro del suelo para ahorrar plástico</label>
+            </div>
+
+            <details class="advanced">
+              <summary>Opciones avanzadas</summary>
+              <div class="row two">
+                <label class="field">
+                  <span>Radio de esquinas</span>
+                  <span class="input"><input type="number" min="0" max="10" step="0.5" data-opt="cornerRadius" /><em>mm</em></span>
+                </label>
+                <label class="field">
+                  <span>Material (peso)</span>
+                  <select id="material">
+                    <option value="PLA">PLA</option>
+                    <option value="PETG">PETG</option>
+                    <option value="ABS">ABS / ASA</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+          </section>
+        </form>
+
+        <form id="bin-controls" data-panel="bins" autocomplete="off" onsubmit="return false">
+          <section class="group">
+            <h2>Tamaño</h2>
+            <div class="row two">
+              <label class="field">
+                <span>Celdas a lo ancho</span>
+                <span class="input"><input type="number" min="1" max="12" step="1" data-bin="cellsX" /><em>×42</em></span>
+              </label>
+              <label class="field">
+                <span>Celdas a lo largo</span>
+                <span class="input"><input type="number" min="1" max="12" step="1" data-bin="cellsY" /><em>×42</em></span>
+              </label>
+            </div>
+            <label class="field">
+              <span>Altura <i class="hint" title="Unidades de 7 mm, medidas desde la base hasta lo alto de la pared (sin el labio).">?</i></span>
+              <span class="input"><input type="number" min="2" max="30" step="1" data-bin="heightUnits" /><em>u</em></span>
+            </label>
+            <p class="note bin-hint" id="bin-height-hint"></p>
+          </section>
+
+          <section class="group">
+            <h2>Compartimentos</h2>
+            <div class="row two">
+              <label class="field">
+                <span>Separadores a lo ancho</span>
+                <span class="input"><input type="number" min="0" max="20" step="1" data-bin="dividersX" /></span>
+              </label>
+              <label class="field">
+                <span>Separadores a lo largo</span>
+                <span class="input"><input type="number" min="0" max="20" step="1" data-bin="dividersY" /></span>
+              </label>
+            </div>
+            <p class="note bin-hint" id="bin-comp-hint"></p>
+          </section>
+
+          <section class="group">
+            <h2>Detalles</h2>
+            <label class="switch">
+              <input type="checkbox" data-bin="lip" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span><strong>Labio apilable</strong><small>Permite poner otra caja encima, encajada.</small></span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" data-bin="scoop" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span><strong>Rampa delantera</strong><small>Curva en el fondo de cada compartimento para sacar piezas pequeñas con el dedo.</small></span>
+            </label>
+            <div class="when-scoop">
+              <label class="field">
+                <span>Radio de la rampa</span>
+                <span class="input"><input type="number" min="2" max="40" step="1" data-bin="scoopRadius" /><em>mm</em></span>
+              </label>
+            </div>
+            <div class="field">
+              <span>Pestaña para etiqueta</span>
+              <div class="segmented small" role="radiogroup">
+                <label><input type="radio" name="label" value="none" data-bin="label" /><span>No</span></label>
+                <label><input type="radio" name="label" value="full" data-bin="label" /><span>Entera</span></label>
+                <label><input type="radio" name="label" value="left" data-bin="label" /><span>Izq.</span></label>
+                <label><input type="radio" name="label" value="center" data-bin="label" /><span>Centro</span></label>
+                <label><input type="radio" name="label" value="right" data-bin="label" /><span>Der.</span></label>
+              </div>
+            </div>
+            <div class="when-label">
+              <label class="field">
+                <span>Fondo de la pestaña</span>
+                <span class="input"><input type="number" min="4" max="30" step="0.5" data-bin="labelDepth" /><em>mm</em></span>
+              </label>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-bin="magnets" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span><strong>Huecos para imanes</strong><small>4 por celda en la base, para rejillas con imanes.</small></span>
+            </label>
+            <div class="when-bin-magnets row two">
+              <label class="field">
+                <span>Ø hueco imán</span>
+                <span class="input"><input type="number" min="3" max="10" step="0.1" data-bin="magnetDiameter" /><em>mm</em></span>
+              </label>
+              <label class="field">
+                <span>Profundidad</span>
+                <span class="input"><input type="number" min="0.5" max="4" step="0.1" data-bin="magnetDepth" /><em>mm</em></span>
+              </label>
+            </div>
+
+            <details class="advanced">
+              <summary>Opciones avanzadas</summary>
+              <div class="row two">
+                <label class="field">
+                  <span>Grosor de pared</span>
+                  <span class="input"><input type="number" min="0.6" max="4" step="0.05" data-bin="wall" /><em>mm</em></span>
+                </label>
+                <label class="field">
+                  <span>Grosor del suelo</span>
+                  <span class="input"><input type="number" min="0.6" max="6" step="0.1" data-bin="floor" /><em>mm</em></span>
+                </label>
+              </div>
+              <label class="field">
+                <span>Material (peso)</span>
+                <select id="bin-material">
+                  <option value="PLA">PLA</option>
+                  <option value="PETG">PETG</option>
+                  <option value="ABS">ABS / ASA</option>
+                </select>
+              </label>
+            </details>
+          </section>
+        </form>
+
+        <form id="custom-controls" data-panel="custom" autocomplete="off" onsubmit="return false">
+          <section class="group">
+            <h2>Diseño</h2>
+            <div class="field">
+              <span>Tipo de caja</span>
+              <div class="segmented" role="radiogroup" aria-label="Tipo de caja">
+                <label><input type="radio" name="cmode" value="free" data-cmode /><span>Libre</span></label>
+                <label><input type="radio" name="cmode" value="photo" data-cmode /><span>Fotografía</span></label>
+              </div>
+            </div>
+            <p class="note when-photo-mode photo-note">Cada cámara u objetivo se mide en su plano; la caja crece sola si no cabe. Arrastra las piezas en el editor para colocarlas a tu gusto.</p>
+            <label class="field">
+              <span>Nombre</span>
+              <span class="input"><input type="text" id="custom-name" maxlength="60" placeholder="p. ej. Herramientas del taller" /></span>
+            </label>
+            <div class="button-row">
+              <button type="button" class="small-btn" id="design-save" title="Descarga el diseño para abrirlo más tarde">Guardar</button>
+              <button type="button" class="small-btn" id="design-open">Abrir…</button>
+              <button type="button" class="small-btn danger" id="design-clear">Vaciar</button>
+              <button type="button" class="small-btn" id="design-new" title="Empezar una caja nueva desde cero">Nueva caja…</button>
+              <input type="file" id="design-file" accept=".json,application/json" hidden />
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Caja</h2>
+            <div class="row two">
+              <label class="field">
+                <span>Celdas a lo ancho</span>
+                <span class="input"><input type="number" min="1" max="12" step="1" data-copt="cellsX" /><em>×42</em></span>
+              </label>
+              <label class="field">
+                <span>Celdas a lo largo</span>
+                <span class="input"><input type="number" min="1" max="12" step="1" data-copt="cellsY" /><em>×42</em></span>
+              </label>
+            </div>
+            <label class="field">
+              <span>Altura <i class="hint" title="Unidades de 7 mm, desde la base hasta lo alto de la pared (sin el labio).">?</i></span>
+              <span class="input"><input type="number" min="2" max="30" step="1" data-copt="heightUnits" /><em>u</em></span>
+            </label>
+            <p class="note bin-hint" id="custom-height-hint"></p>
+            <button type="button" class="link-btn" id="custom-fit">Ajustar la caja a los huecos</button>
+            <div class="field walls">
+              <span>Paredes <i class="hint" title="Desmarca un lado para quitarle la pared: los huecos podrán llegar al borde y el objeto sobresalir de la caja.">?</i></span>
+              <div class="chips" role="group" aria-label="Paredes de la caja">
+                <label><input type="checkbox" data-wall="front" /><span>Delante</span></label>
+                <label><input type="checkbox" data-wall="back" /><span>Detrás</span></label>
+                <label><input type="checkbox" data-wall="left" /><span>Izq.</span></label>
+                <label><input type="checkbox" data-wall="right" /><span>Der.</span></label>
+              </div>
+              <button type="button" class="link-btn" id="custom-walls-toggle">Quitar todas</button>
+            </div>
+            <div class="when-custom-saddles">
+              <label class="switch">
+                <input type="checkbox" data-copt="lightBox" />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span><strong>Caja vacía con borde bajo</strong><small>Si solo lleva objetivos sobre sillas: suelo, sillas y un borde bajo, sin labio. Ahorra mucho filamento.</small></span>
+              </label>
+              <label class="field when-custom-light">
+                <span>Alto del borde</span>
+                <span class="input"><input type="number" step="1" min="1" max="30" data-copt="rimUnits" /><em>u</em></span>
+              </label>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-copt="lip" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span><strong>Labio apilable</strong><small>Otra caja encaja encima.</small></span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" data-copt="magnets" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span><strong>Huecos para imanes</strong><small>4 por celda en la base.</small></span>
+            </label>
+            <div class="when-custom-magnets row two">
+              <label class="field">
+                <span>Ø hueco imán</span>
+                <span class="input"><input type="number" min="3" max="10" step="0.1" data-copt="magnetDiameter" /><em>mm</em></span>
+              </label>
+              <label class="field">
+                <span>Profundidad</span>
+                <span class="input"><input type="number" min="0.5" max="4" step="0.1" data-copt="magnetDepth" /><em>mm</em></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Ajuste</h2>
+            <label class="field">
+              <span>Holgura alrededor de cada objeto <i class="hint" title="Se suma por cada lado a la medida del objeto, para que entre y salga sin forzar. 0,3–0,6 mm suele ir bien.">?</i></span>
+              <span class="input"><input type="number" min="0" max="3" step="0.05" data-copt="clearance" /><em>mm</em></span>
+            </label>
+            <div class="row two">
+              <label class="field">
+                <span>Pared mínima</span>
+                <span class="input"><input type="number" min="0.8" max="5" step="0.1" data-copt="wall" /><em>mm</em></span>
+              </label>
+              <label class="field">
+                <span>Suelo mínimo</span>
+                <span class="input"><input type="number" min="0.6" max="5" step="0.1" data-copt="floor" /><em>mm</em></span>
+              </label>
+            </div>
+            <label class="field">
+              <span>Material (peso)</span>
+              <select id="custom-material">
+                <option value="PLA">PLA</option>
+                <option value="PETG">PETG</option>
+                <option value="ABS">ABS / ASA</option>
+              </select>
+            </label>
+          </section>
+        </form>
+      </aside>
+
+      <section class="stage">
+        <div class="editor-pane" data-panel="custom">
+          <div class="editor-toolbar" role="toolbar" aria-label="Herramientas de dibujo">
+            <button type="button" data-tool="select" title="Seleccionar y mover (V)">Mover</button>
+            <button type="button" data-tool="rect" class="when-free-mode" title="Rectángulo (R)">Rectángulo</button>
+            <button type="button" data-tool="circle" class="when-free-mode" title="Círculo (C)">Círculo</button>
+            <button type="button" data-tool="polygon" class="when-free-mode" title="Polígono punto a punto (P)">Polígono</button>
+            <button type="button" data-tool="draw" class="when-free-mode" title="Contorno a mano alzada (L)">A mano</button>
+            <button type="button" class="photo-tool when-photo-mode" id="photo-add-top">+ Cámara u objetivo</button>
+            <button type="button" data-tool="finger" title="Hueco para el dedo (D)">Dedo</button>
+            <span class="sep"></span>
+            <button type="button" id="ed-undo" title="Deshacer (Ctrl/⌘ Z)" aria-label="Deshacer">↶</button>
+            <button type="button" id="ed-redo" title="Rehacer (Ctrl/⌘ Mayús Z)" aria-label="Rehacer">↷</button>
+          </div>
+          <div id="editor-canvas" class="editor-canvas"></div>
+          <p id="editor-hint" class="editor-hint"></p>
+        </div>
+        <div id="viewer" class="viewer" aria-label="Vista 3D de la rejilla"></div>
+        <div class="viewer-toolbar">
+          <button type="button" id="view-iso" title="Vista en perspectiva">3D</button>
+          <button type="button" id="view-top" title="Vista desde arriba">Planta</button>
+          <label class="toggle" data-panel="baseplate"><input type="checkbox" id="explode" checked /> Separar piezas</label>
+        </div>
+        <div id="status" class="status" hidden>Generando…</div>
+        <div id="error" class="error" hidden></div>
+      </section>
+
+      <aside class="results">
+        <div class="results-panel" data-panel="custom">
+          <section class="shape-props" id="shape-props" hidden>
+            <div class="props-head">
+              <h2 id="shape-props-title">Hueco</h2>
+              <span>
+                <button type="button" class="small-btn" id="shape-dup">Duplicar</button>
+                <button type="button" class="small-btn danger" id="shape-del">Borrar</button>
+              </span>
+            </div>
+            <label class="field">
+              <span>Nombre</span>
+              <span class="input"><input type="text" data-prop="name" maxlength="40" /></span>
+            </label>
+            <div class="when-photo photo-props">
+              <p class="photo-summary" id="photo-summary"></p>
+              <button type="button" class="primary-soft" id="shape-edit-plan">Editar medidas en el plano</button>
+              <div class="support-pick" id="shape-support" hidden>
+                <span class="support-title">Cómo se sujeta</span>
+                <div class="chips two" role="radiogroup" aria-label="Cómo se sujeta el objetivo">
+                  <label><input type="radio" name="shape-support" data-prop="support" value="cradle" /><span>Cuna completa</span></label>
+                  <label><input type="radio" name="shape-support" data-prop="support" value="saddles" /><span>Sobre sillas</span></label>
+                </div>
+                <small class="support-note">Sobre sillas gasta mucho menos filamento.</small>
+                <div class="stop-row" id="shape-stops">
+                  <span>Topes</span>
+                  <label class="check small"><input type="checkbox" data-stop="mount" /> Montura</label>
+                  <label class="check small"><input type="checkbox" data-stop="front" /> Frontal</label>
+                </div>
+              </div>
+            </div>
+            <div class="row two when-shape-wh">
+              <label class="field"><span>Ancho</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="w" /><em>mm</em></span></label>
+              <label class="field"><span>Fondo</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="h" /><em>mm</em></span></label>
+            </div>
+            <div class="row two when-shape-d">
+              <label class="field"><span>Diámetro</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="d" /><em>mm</em></span></label>
+            </div>
+            <div class="row two">
+              <label class="field"><span>Profundidad</span><span class="input"><input type="number" step="0.5" min="0.2" data-prop="depth" /><em>mm</em></span></label>
+              <label class="field when-shape-r"><span>Radio esquinas</span><span class="input"><input type="number" step="0.5" min="0" data-prop="r" /><em>mm</em></span></label>
+            </div>
+            <div class="row three">
+              <label class="field"><span>Centro X</span><span class="input"><input type="number" step="0.5" data-prop="x" /></span></label>
+              <label class="field"><span>Centro Y</span><span class="input"><input type="number" step="0.5" data-prop="y" /></span></label>
+              <label class="field"><span>Giro</span><span class="input"><input type="number" step="5" data-prop="rot" /><em>°</em></span></label>
+            </div>
+            <p class="shape-warn" id="shape-warn"></p>
+          </section>
+
+          <section class="shapes">
+            <div class="props-head">
+              <h2>Huecos</h2>
+              <span class="add-buttons">
+                <button type="button" class="small-btn when-free-mode" data-add="rect" title="Añadir un rectángulo y escribir sus medidas">+ Rect.</button>
+                <button type="button" class="small-btn when-free-mode" data-add="circle" title="Añadir un círculo y escribir su diámetro">+ Círculo</button>
+                <button type="button" class="small-btn" data-add="finger" title="Añadir un hueco para el dedo">+ Dedo</button>
+              </span>
+            </div>
+            <button type="button" class="primary-soft big when-photo-mode" id="photo-add">+ Añadir cámara u objetivo</button>
+            <ul id="shape-list" class="shape-list"></ul>
+          </section>
+
+          <section class="summary" id="custom-summary"></section>
+          <ul id="custom-warnings" class="warnings"></ul>
+          <section class="downloads">
+            <label class="field copies">
+              <span>Copias a imprimir</span>
+              <span class="input"><input type="number" min="1" max="100" step="1" id="custom-copies" value="1" /><em>uds.</em></span>
+            </label>
+            <button type="button" class="primary" id="custom-dl-3mf">Descargar 3MF <small>la caja con sus copias, lista para el laminador</small></button>
+            <button type="button" id="custom-dl-stl">Descargar STL <small>un archivo con la caja</small></button>
+          </section>
+        </div>
+
+        <div class="results-panel" data-panel="bins">
+          <section class="summary" id="bin-summary"></section>
+          <section class="downloads">
+            <label class="field copies">
+              <span>Copias a imprimir</span>
+              <span class="input"><input type="number" min="1" max="100" step="1" id="bin-copies" value="1" /><em>uds.</em></span>
+            </label>
+            <button type="button" class="primary" id="bin-dl-3mf">Descargar 3MF <small id="bin-3mf-note">la caja, lista para el laminador</small></button>
+            <button type="button" id="bin-dl-stl">Descargar STL <small>un archivo con la caja</small></button>
+          </section>
+        </div>
+
+        <div class="results-panel" data-panel="baseplate">
+        <section class="summary" id="summary"></section>
+        <ul id="warnings" class="warnings"></ul>
+        <section class="pieces">
+          <h2>Piezas</h2>
+          <ul id="piece-list"></ul>
+        </section>
+        <section class="downloads">
+          <button type="button" class="primary" id="dl-3mf">Descargar 3MF <small>una pieza de cada tipo, con cuántas imprimir</small></button>
+          <label class="check small"><input type="checkbox" id="dl-copies" /> Incluir en el 3MF todas las copias</label>
+          <button type="button" id="dl-zip">Descargar STL <small>ZIP con un STL por tipo y la lista de impresión</small></button>
+        </section>
+        </div>
+      </aside>
+    </main>
+
+    <dialog id="photo-dialog" class="dialog" aria-label="Asistente de cajas a medida"><div class="dialog-body"></div></dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

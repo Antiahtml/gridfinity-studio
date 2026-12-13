@@ -1,0 +1,95 @@
+# Gridfinity Studio
+
+Generador web de piezas [Gridfinity](https://gridfinity.xyz) que funciona entero en el navegador: no hace falta instalar nada ni hay servidor.
+
+## Qué hace (versión 0.1)
+
+**Rejilla (baseplate)**
+- Mides el interior del cajón y calcula cuántas celdas de 42 mm caben.
+- El sobrante se convierte en un borde macizo (repartido a ambos lados o pegado a uno) para que la rejilla no se mueva. Puedes desactivarlo o elegir su altura: a ras de la rejilla, más bajo para ahorrar plástico o más alto para que haga de tope contra las paredes.
+- El relleno puede ir **pegado a la rejilla** o **como pieza aparte**: tiras sueltas que colocas entre la rejilla y las paredes (por ejemplo, todo acumulado al fondo del cajón). Las tiras largas se parten en tramos que caben en la cama, y las de menos de 1,2 mm se omiten con un aviso.
+- Incluye toda la gama de Bambu Lab (A1 mini, A1, A2L, P1P, P1S, P2S, P3C, X1 Carbon, X1E, X2D, H2S, H2D, H2D Pro, H2C, H3C) y otras impresoras habituales; la lista está en `src/core/printers.js`.
+- Divide la rejilla en piezas que caben en la cama de tu impresora, equilibrando su tamaño. Si sale con menos piezas, las gira 90°.
+- Solo redondea las esquinas exteriores del conjunto; las uniones entre piezas quedan rectas.
+- Tres estilos: **marco** (ligero), **con imanes** (huecos de 6,5 × 2,4 mm y suelo vaciado) y **suelo macizo**.
+- Agrupa las piezas iguales, también las que solo están giradas (y las tiras de relleno volteadas), y reparte las celdas de forma simétrica para que haya menos tipos distintos.
+- Vista 3D y descarga en **3MF** (una pieza de cada tipo, con cuántas imprimir en el nombre; opcionalmente con todas las copias) o **STL** (ZIP con un archivo por tipo, `...-imprimir-x6.stl`, y un `LISTA-DE-IMPRESION.txt`).
+- Peso estimado en PLA, PETG o ABS.
+
+**Cajas (bins)**
+- Tamaño en celdas y altura en unidades de 7 mm, con base Gridfinity estándar (41,5 mm por celda, 0,25 mm de holgura).
+- Labio apilable opcional: otra caja encaja encima.
+- Separadores a lo ancho y a lo largo, con el tamaño de cada compartimento calculado.
+- Rampa curva delantera para sacar piezas pequeñas y pestaña para etiqueta (entera, izquierda, centro o derecha).
+- Huecos para imanes de 6 × 2 mm en la base, grosor de pared y suelo configurables.
+- Descarga en STL o 3MF indicando cuántas copias imprimir.
+- Los tests comprueban que la caja se apoya en la rejilla sin chocar y que dos cajas se apilan bien.
+
+**Cajas a medida**
+- Editor 2D (vista desde arriba, en mm, con la cuadrícula de 42 mm marcada) y vista 3D que se actualiza mientras dibujas.
+- Huecos rectangulares (con esquinas redondeadas), circulares, polígonos punto a punto, contornos a mano alzada y huecos para el dedo.
+- Cada hueco tiene medidas exactas que se pueden escribir, profundidad propia, giro y nombre; se mueven y redimensionan con el ratón o con las flechas.
+- Holgura configurable alrededor de cada objeto, pared y suelo mínimos, labio apilable e imanes.
+- Paredes opcionales por lado: sin pared, los huecos llegan al borde y el objeto puede sobresalir de la caja (y cortan también el labio de ese lado).
+- «Ajustar la caja a los huecos» elige el tamaño mínimo en celdas y centra las formas.
+- Avisa si un hueco se sale de la caja o pide más profundidad de la que cabe.
+- Deshacer y rehacer (Ctrl/⌘ Z); atajos V, R, C, P, L y D para las herramientas.
+- Guarda el diseño en un archivo `.gridfinity.json` para abrirlo más tarde, y descarga STL o 3MF.
+- Al empezar, pregunta para qué es la caja: **libre** (dibujas los huecos) o **fotografía**.
+- **Fotografía**: catálogo de tipos de cámara (réflex, sin espejo, telemétrica, analógica de carrete, compacta, de acción y una **personalizada** que empieza por una caja) y de objetivo (fijo, pancake, zoom, tele). Cada uno abre un **plano acotado** que se redibuja a escala mientras metes las medidas:
+  - El plano es un editor visual: herramientas a la izquierda, el plano en el centro y las propiedades a la derecha. **Pulsa cualquier número** para escribir la medida (Intro aplica, Tab pasa a la siguiente) o **arrastra los puntos naranjas** para estirar cada pieza (con Mayús, de 0,1 en 0,1 mm). Deshacer y rehacer con Ctrl/⌘ Z.
+  - Cámara: vista frontal y desde arriba con cotas A–J (cuerpo, empuñadura, visor, montura y objetivo montado); botones para poner o quitar empuñadura, joroba del visor y objetivo montado.
+  - **Añadidos** de cámara: correa (anilla y tira de tela, a un lado o a los dos), zapata, disparador, diales y cualquier otro saliente. Se añaden desde la barra, se pulsan en el plano para elegirlos, se **arrastran** para moverlos (la correa, arriba y abajo en la vista frontal), se estiran con sus puntos. La posición de diales, zapata, disparador y salientes se mide **desde un lateral del cuerpo hasta su borde** (o desde el centro, para la zapata sobre el visor), y se quedan pegados a ese lateral aunque cambies el ancho de la cámara y aparecen como capas en el panel (Supr los borra). Solo hacen hueco si caen dentro de su profundidad: de pie, las correas bajas; tumbada boca arriba, los diales, la zapata y las correas. Izquierda y derecha son siempre las de la cámara **vista de frente** (la empuñadura a la izquierda): igual en las dos vistas del plano y en la caja, de pie o tumbada.
+  - Objetivo: tramo a tramo, de la montura al frontal, cada diámetro con su largo; herramientas para partir un tramo en dos (S), borrarlo (E) o añadir otro al frontal. Cambiar el total estira todos los tramos a la vez.
+  - Se guarda de pie, bocabajo (objetivos) o tumbada. Un objetivo de pie lleva un hueco escalonado que sigue sus diámetros (sin voladizos); tumbado, una cuna redonda con el perfil de cada tramo.
+  - Un objetivo tumbado puede ir en **cuna completa** (hueco macizo, robusta y apilable) o **sobre sillas**: unas paredes transversales con la muesca del tramo que tocan, más dos topes redondeados en los extremos para que no se deslice (cada tope se puede quitar por separado, desde el plano —con la goma o sus casillas— o desde el panel del objetivo). Las sillas se arrastran a lo largo del objetivo en el plano y se puede cambiar su grosor, añadir más o borrarlas. Si en la caja solo hay objetivos sobre sillas, la caja sale **vacía**: suelo, sillas, topes y un borde bajo (2 u por defecto, sin labio), con el objetivo a 3 mm del suelo. Gasta menos de la mitad de filamento; a cambio, el objetivo sobresale y la caja no se apila.
+  - **Tu equipo**: lo que mides se guarda en el navegador para reutilizarlo en otras cajas.
+  - Cada pieza se coloca donde la caja sale más pequeña y la caja crece sola, también en altura.
+- El peso se estima como lo imprime el laminador (paredes y 15 % de relleno), no como un bloque macizo.
+
+**Próximamente**
+- Importar contornos desde SVG o desde una foto del objeto.
+
+## Desarrollo
+
+```bash
+npm install
+npm run dev      # servidor local en http://localhost:5173
+npm test         # tests de distribución y geometría
+npm run build    # versión estática en dist/
+```
+
+### Estructura
+
+| Archivo | Qué contiene |
+|---|---|
+| `src/core/spec.js` | Medidas del estándar Gridfinity |
+| `src/core/layout.js` | Cálculo de celdas, relleno y división en piezas (sin geometría) |
+| `src/core/baseplate.js` | Geometría de la rejilla con [Manifold](https://github.com/elalish/manifold) |
+| `src/core/bin.js` | Geometría de las cajas |
+| `src/core/custom.js` | Cajas a medida: formas, huecos y archivo de diseño |
+| `src/core/photo.js` | Cámaras y objetivos: tipos, medidas y huellas |
+| `src/photo-plans.js` | Planos acotados en SVG |
+| `src/photo-dialog.js` | Asistente: para qué es la caja, catálogo, plano y «Tu equipo» |
+| `src/core/groups.js` | Agrupa las piezas iguales (también giradas) |
+| `src/core/printers.js` | Impresoras predefinidas |
+| `src/core/export.js` | Exportación a STL y 3MF |
+| `src/bins-ui.js` | Pestaña de cajas |
+| `src/editor.js` | Editor 2D de huecos (SVG) |
+| `src/custom-ui.js` | Pestaña de cajas a medida |
+| `src/worker.js` | Genera la geometría en un Web Worker |
+| `src/viewer.js` | Visor 3D con Three.js |
+| `src/main.js` | Interfaz |
+
+### Nota sobre iCloud
+Si el proyecto está en iCloud Drive, `node_modules` es un enlace a `node_modules.nosync` para que iCloud no lo sincronice. En un clon nuevo basta con `npm install`.
+
+## Publicar en GitHub Pages
+
+1. Crea un repositorio en GitHub y sube el proyecto a la rama `main`.
+2. En el repositorio: **Settings → Pages → Source: GitHub Actions**.
+3. Cada `push` a `main` ejecuta los tests, compila y publica la web en `https://<usuario>.github.io/<repositorio>/`.
+
+## Créditos
+
+Gridfinity es un sistema creado por [Zack Freedman](https://www.youtube.com/@ZackFreedman). Las medidas del perfil siguen la especificación pública y [gridfinity-rebuilt-openscad](https://github.com/kennetek/gridfinity-rebuilt-openscad).
