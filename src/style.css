@@ -207,6 +207,7 @@ body:not([data-cmagnets='true']) .when-custom-magnets,
 .shape-props:not([data-type='rect']):not([data-type='camera']) .when-shape-r,
 .shape-props:not([data-type='camera']):not([data-type='lens']) .when-photo,
 .shape-props:not([data-type='hdd']) .when-hdd,
+.shape-props:not([data-type='cards']) .when-cards,
 body[data-cmode='photo'] .when-free-mode,
 body[data-cmode='hdd'] .when-free-mode,
 body:not([data-cmode='photo']) .when-photo-mode,
@@ -721,6 +722,7 @@ body:not([data-clight='true']) .when-custom-light { display: none; }
 .arrange-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; }
 .arrange-bar button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: 6px; padding: 3px 5px; cursor: pointer; color: var(--ink); font: inherit; }
 .arrange-bar button:hover { background: var(--soft); }
+.arrange-bar .ab-pack { border-color: var(--accent); font-weight: 600; padding: 3px 8px; }
 .arrange-bar button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
 .arrange-bar button svg rect { fill: rgb(232 131 58 / 0.25); }
 .arrange-bar .ab-magnet[aria-pressed='true'] { background: #fde8f3; border-color: #d6338a; color: #a1185f; font-weight: 600; }

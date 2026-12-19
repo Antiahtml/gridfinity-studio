@@ -55,6 +55,8 @@ Generador web de piezas [Gridfinity](https://gridfinity.xyz) que funciona entero
   - En la vista 3D los discos se ven **semitransparentes dentro de la caja**, apoyados en el fondo de su hueco, para ver cómo quedan y cuánto sobresalen (casilla «Ver discos»).
   - Eliges cuántos discos iguales van en la caja: se colocan en fila con pared entre ellos y la caja crece sola, también en altura.
   - Cada disco enlaza con la ficha del fabricante. El catálogo sale de `data/catalogo_hdd_externos_2005_2026.md` y `data/catalogo_ssd_externos_2005_2026.md`; tras cambiarlo, `node scripts/build-hdd-catalog.mjs` regenera `src/core/hdd-catalog.js`.
+- Botón **«Ocupar lo mínimo»** (en la barra de alinear): recoloca todos los huecos, girándolos 90° si ayuda, para que la caja necesite las menos celdas posibles con la pared que indiques entre ellos. Los huecos para el dedo pegados a un hueco se mueven con él. A igualdad de celdas conserva la forma de la caja.
+- **Tarjetas de memoria** (botón «+ Tarjetas», en los tres modos): SD (32 × 24 × 2,1 mm), microSD (15 × 11 × 1 mm), miniSD, CFexpress A y B / XQD y CompactFlash. Van **de pie en ranuras** (asoman lo justo para cogerlas con dos dedos) o **tumbadas** con una muesca para el dedo; eliges cuántas y la pared entre ellas. Las ranuras llevan su propio ajuste de 0,3 mm por lado en vez de la holgura general.
 - El peso se estima como lo imprime el laminador (paredes y 15 % de relleno), no como un bloque macizo.
 
 **Próximamente**
@@ -81,6 +83,8 @@ npm run build    # versión estática en dist/
 | `src/core/photo.js` | Cámaras y objetivos: tipos, medidas y huellas |
 | `src/core/hdd.js` | Discos externos (HDD y SSD): huella, profundidad y buscador |
 | `src/core/hdd-catalog.js` | Catálogo de discos (generado) |
+| `src/core/pack.js` | «Ocupar lo mínimo»: empaquetado de los huecos en la caja más pequeña |
+| `src/core/cards.js` | Tarjetas de memoria: medidas, ranuras y profundidad |
 | `src/hdd-dialog.js` | Asistente de discos: catálogo y ficha |
 | `src/photo-plans.js` | Planos acotados en SVG |
 | `src/photo-dialog.js` | Asistente: para qué es la caja, catálogo, plano y «Tu equipo» |

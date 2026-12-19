@@ -12,6 +12,7 @@ import {
   usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES,
 } from './photo.js';
 import { hddParts, sanitizeHdd, hddFootprint, hddDims } from './hdd.js';
+import { cardParts, cardGhostParts, cardCell, sanitizeCards } from './cards.js';
 
 export const DEFAULT_CUSTOM = {
   cellsX: 2,
@@ -70,10 +71,11 @@ export const SHAPE_TYPES = {
   finger: 'Hueco para el dedo',
   ...PHOTO_TYPES,
   hdd: 'Disco externo',
+  cards: 'Tarjetas de memoria',
 };
 
 const isPhoto = (s) => s.type === 'camera' || s.type === 'lens';
-const isPreset = (s) => isPhoto(s) || s.type === 'hdd';
+const isPreset = (s) => isPhoto(s) || s.type === 'hdd' || s.type === 'cards';
 
 /** Formas de ejemplo para que el editor no empiece vacío. */
 export function exampleShapes() {
@@ -134,7 +136,7 @@ function localParts(s, quality) {
   if (s.type === 'rect') return [roundedRect(s.w, s.h, s.r, quality)];
   if (s.type === 'circle' || s.type === 'finger') return [circlePts(s.d, quality)];
   if (isPreset(s)) {
-    return (s.type === 'hdd' ? hddParts(s) : photoParts(s))
+    return (s.type === 'hdd' ? hddParts(s) : s.type === 'cards' ? cardParts(s) : photoParts(s))
       .filter((p) => (p.kind === 'circle' ? p.d > 0.1 : p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1))
       .map((p) => (p.kind === 'circle'
         ? circlePts(p.d, quality).map(([x, y]) => [x + p.cx, y + p.cy])
@@ -234,7 +236,7 @@ export function validateShapes(shapes, userOpts = {}) {
     const b = shapeBounds(s);
     const name = s.name || SHAPE_TYPES[s.type];
     if (!b) { warnings.push({ id: s.id, text: `«${name}» no tiene forma todavía.` }); continue; }
-    const c = o.clearance;
+    const c = s.type === 'cards' ? 0 : o.clearance; // las tarjetas llevan su propio ajuste
     const open = o.open ?? {};
     const out = (!open.left && b.x0 - c < d.inner.x0 - 1e-6) || (!open.front && b.y0 - c < d.inner.y0 - 1e-6)
       || (!open.right && b.x1 + c > d.inner.x1 + 1e-6) || (!open.back && b.y1 + c > d.inner.y1 + 1e-6);
@@ -378,6 +380,7 @@ export function sanitizeDesign(data) {
     if (s.type === 'rect') Object.assign(out, { w: NUM(s.w, 0.5, 600) ?? 20, h: NUM(s.h, 0.5, 600) ?? 20, r: NUM(s.r, 0, 300) ?? 0 });
     else if (s.type === 'circle' || s.type === 'finger') out.d = NUM(s.d, 0.5, 600) ?? 20;
     else if (s.type === 'hdd') Object.assign(out, sanitizeHdd(s, NUM));
+    else if (s.type === 'cards') Object.assign(out, sanitizeCards(s, NUM));
     else if (isPhoto(s)) {
       out.orient = ORIENTATIONS[s.orient] && (s.type === 'lens' || s.orient !== 'vertical-front') ? s.orient : 'vertical';
       if (s.type === 'lens') {
@@ -428,6 +431,12 @@ export function holeMeasures(shapes, userOpts = {}) {
     const round = s.type === 'circle' || s.type === 'finger';
     const quarter = Math.round((((s.rot || 0) % 180) + 180) % 180 / 90) % 2 === 1;
     let w, h, out = null;
+    if (s.type === 'cards') {
+      // una ranura (ya con su ajuste): la holgura general no se suma
+      const k = cardCell(s);
+      const depth = Math.max(0, Math.min(Number(s.depth) || 0, d.maxDepth));
+      return { id: s.id, name: s.name ?? '', type: s.type, cx: s.x + BIN_CLEARANCE, cy: s.y + BIN_CLEARANCE, w: r2(k.w), h: r2(k.h), n: k.n, round: false, depth: r2(depth), out: null };
+    }
     if (s.type === 'hdd') {
       // solo la carcasa: los huecos para el dedo no cuentan
       const f = hddFootprint(s);
@@ -512,7 +521,7 @@ export function presetGhosts(shapes, userOpts = {}) {
   const floorZ = d.wallTop - d.maxDepth;
   const out = [];
   for (const s of shapes) {
-    if (!['hdd', 'camera', 'lens'].includes(s.type)) continue;
+    if (!['hdd', 'camera', 'lens', 'cards'].includes(s.type)) continue;
     const depth = Math.max(0.2, Math.min(Number(s.depth) || 0, d.maxDepth));
     const z0 = d.wallTop - depth; // fondo del hueco
     let parts = [];
@@ -523,6 +532,8 @@ export function presetGhosts(shapes, userOpts = {}) {
       parts = [{ kind: 'box', x: 0, y: 0, z: z0 + f.z / 2, sx: f.x, sy: f.y, sz: f.z, r: Math.max(0, Math.min(r, t / 2 - 0.05, 6)) }];
     } else if (s.type === 'camera') {
       parts = cameraGhostParts(s).map((p) => ({ ...p, z: p.z + z0 }));
+    } else if (s.type === 'cards') {
+      parts = cardGhostParts(s).map((p) => ({ ...p, z: p.z + z0 }));
     } else if (s.orient === 'horizontal') {
       // tumbado: tramos a lo largo de x, apoyado en el fondo de la cuna (o sobre las sillas)
       const secs = lensSections(s).filter((x) => x.d > 0 && x.len > 0);
@@ -628,7 +639,9 @@ export function buildCustomBin(wasm, userOpts = {}, shapes = []) {
     const parts = shapeParts(s, o.quality);
     if (!parts.length) continue;
     let cs = keep(new CrossSection(parts.map((pts) => pts.map(([x, y]) => [x + off, y + off]))));
-    if (o.clearance > 0) cs = keep(cs.offset(o.clearance, 'Round', 2, o.quality * 4));
+    // las tarjetas llevan su propio ajuste (van justas en su ranura)
+    const ownClearance = s.type === 'cards' ? 0 : o.clearance;
+    if (ownClearance > 0) cs = keep(cs.offset(ownClearance, 'Round', 2, o.quality * 4));
     cs = keep(cs.intersect(inner));
     if (cs.isEmpty()) continue;
     const depth = Math.max(0.2, Math.min(s.depth, d.maxDepth));

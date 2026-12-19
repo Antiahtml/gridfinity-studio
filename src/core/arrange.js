@@ -104,7 +104,7 @@ export function snapMove(moving, others, area, threshold) {
  * @param {{x0,y0,x1,y1}} b
  * @param {{x0,y0,x1,y1}[]} others
  * @param {{x0,y0,x1,y1}} box  borde exterior de la caja (0, 0, ancho, fondo)
- * @returns {{dir:'left'|'right'|'front'|'back', gap:number, toWall:boolean, line:[number,number,number,number]}[]}
+ * @returns {{dir:'left'|'right'|'front'|'back', gap:number, toWall:boolean, line:[number,number,number,number], other:object|null}[]}
  */
 export function measureGaps(b, others, box) {
   const res = [];
@@ -131,7 +131,7 @@ export function measureGaps(b, others, box) {
     const mid = (lo + hi) / 2;
     const far = edge + sg * gap;
     const line = axis === 'x' ? [edge, mid, far, mid] : [mid, edge, mid, far];
-    res.push({ dir, gap: r2(gap), toWall, line });
+    res.push({ dir, gap: r2(gap), toWall, line, other: best?.o ?? null });
   }
   return res;
 }

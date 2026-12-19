@@ -11,14 +11,21 @@ import { DENSITY, HEIGHT_UNIT, LIP_HEIGHT } from './core/spec.js';
 import { toSTL, to3MF, normalizePositions } from './core/export.js';
 import { defaultPhotoDepth, photoSummary, usesSaddles, defaultSaddles, stopEnds } from './core/photo.js';
 import { initPhotoDialog } from './photo-dialog.js';
-import { defaultHddDepth, hddSummary, hddAutoDepth, hddIsAuto, hddFootprint } from './core/hdd.js';
+import { defaultHddDepth, hddSummary, hddAutoDepth, hddFootprint } from './core/hdd.js';
 import { initHddDialog } from './hdd-dialog.js';
+import { packShapes } from './core/pack.js';
+import { defaultCards, cardAutoDepth, cardSummary } from './core/cards.js';
 
 const isPhoto = (s) => s?.type === 'camera' || s?.type === 'lens';
 const isHdd = (s) => s?.type === 'hdd';
 /** Piezas con medidas propias (cámaras, objetivos y discos): se recolocan y la caja crece sola. */
-const isPreset = (s) => isPhoto(s) || isHdd(s);
-const presetDepth = (s) => (isHdd(s) ? defaultHddDepth(s) : defaultPhotoDepth(s));
+const isCards = (s) => s?.type === 'cards';
+const isPreset = (s) => isPhoto(s) || isHdd(s) || isCards(s);
+const presetDepth = (s) => (isHdd(s) ? defaultHddDepth(s) : isCards(s) ? cardAutoDepth(s) : defaultPhotoDepth(s));
+/** ¿La profundidad se calcula sola? (discos y tarjetas, salvo que se escriba a mano) */
+const isAutoDepth = (s) => (isHdd(s) || isCards(s)) && s.autoDepth !== false;
+/** Profundidad automática según lo que permite la caja. */
+const autoDepth = (s, max) => (isCards(s) ? cardAutoDepth(s, max) : hddAutoDepth(s, max));
 
 export function initCustom({ state, viewer, worker, save, isActive, fmt, download }) {
   const $ = (sel) => document.querySelector(sel);
@@ -125,6 +132,33 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       if (!n) $('#editor-hint').textContent = 'Para repartir con la misma separación hacen falta al menos 3 huecos (o usa «por toda la caja» o «pared»).';
     });
   }
+
+  // recoloca todo para que la caja salga con las menos celdas posibles
+  $('#ed-pack').addEventListener('click', () => {
+    const hint = $('#editor-hint');
+    if (!C.shapes.length) { hint.textContent = 'Primero añade algún hueco.'; return; }
+    const wall = Math.max(0, parseFloat($('#ed-gap').value) || 0);
+    const res = packShapes(C.shapes, C.opts, { wall });
+    if (!res) {
+      hint.textContent = `No caben en una caja de 12 × 12 celdas con ${fmt(wall)} mm de pared. Prueba con menos pared o en dos cajas.`;
+      return;
+    }
+    const before = `${C.opts.cellsX} × ${C.opts.cellsY}`;
+    C.opts.cellsX = res.cellsX;
+    C.opts.cellsY = res.cellsY;
+    C.shapes = res.shapes;
+    writeForm();
+    editor.setDims(customDimensions(C.opts));
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+    schedule();
+    commit();
+    const now = `${res.cellsX} × ${res.cellsY}`;
+    hint.textContent = now === before
+      ? `Recolocados con ${fmt(wall)} mm de pared. La caja sigue en ${now} celdas: es lo mínimo para estos huecos.`
+      : `Recolocados con ${fmt(wall)} mm de pared: la caja pasa de ${before} a ${now} celdas. Si no te gusta, deshaz con ⌘Z.`;
+  });
 
   const setTool = (tool) => editor.setTool(tool);
   function onTool(tool) {
@@ -282,7 +316,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
 
   /** Añade una cámara u objetivo (ya medido) donde la caja salga más pequeña. */
   function addPhoto(shape) {
-    const s = { ...shape, depth: hddIsAuto(shape) ? hddAutoDepth(shape, customDimensions(C.opts).maxDepth) : shape.depth ?? presetDepth(shape) };
+    const s = { ...shape, depth: isAutoDepth(shape) ? autoDepth(shape, customDimensions(C.opts).maxDepth) : shape.depth ?? presetDepth(shape) };
     editor.add({ ...s, ...placeNewShape(C.shapes, s, C.opts) });
     growIfNeeded();
   }
@@ -298,6 +332,14 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       renderProps();
     },
   });
+  // tarjetas de memoria: se añaden con 6 SD de pie y se cambian en el panel
+  for (const b of document.querySelectorAll('[data-add-cards]')) {
+    b.addEventListener('click', () => {
+      addPhoto(defaultCards('sd'));
+      setTool('select');
+    });
+  }
+
   // discos semitransparentes en la vista 3D
   $('#show-ghosts').addEventListener('change', (e) => viewer.setGhostsVisible(e.target.checked));
   // cotas en la vista 3D (se recuerda si estaban puestas)
@@ -377,7 +419,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const values = { ...s, name: s.name ?? '', w: s.type === 'polygon' ? size.w : s.w, h: s.type === 'polygon' ? size.h : s.h, r: s.r ?? 0, rot: s.rot ?? 0 };
     for (const el of propsBox.querySelectorAll('[data-prop]')) {
       if (el.type === 'radio') { el.checked = el.value === (s[el.dataset.prop] ?? (el.dataset.prop === 'support' ? 'cradle' : undefined)); continue; }
-      if (el.dataset.prop === 'autoDepth') { el.checked = hddIsAuto(s); continue; }
+      if (el.dataset.prop === 'autoDepth') { el.checked = isAutoDepth(s); continue; }
       if (document.activeElement === el) continue; // no pisar lo que se está escribiendo
       const v = values[el.dataset.prop];
       el.value = typeof v === 'number' ? Math.round(v * 100) / 100 : v ?? '';
@@ -385,6 +427,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const w = validateShapes([s], C.opts);
     $('#shape-warn').textContent = w.map((x) => x.text).join(' ');
     if (isPhoto(s)) $('#photo-summary').textContent = photoSummary(s, fmt);
+    if (isCards(s)) $('#cards-summary').textContent = cardSummary(s, fmt);
     if (isHdd(s)) {
       const out = Math.round((hddFootprint(s).z - s.depth) * 10) / 10;
       $('#hdd-summary').textContent = `${hddSummary(s, fmt)} · ${out > 0 ? `sobresale ${fmt(out)} mm` : 'queda entero dentro'}`;
@@ -408,6 +451,14 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     if (key === 'autoDepth') {
       // automática: se recalcula sola con la altura de la caja (en schedule)
       editor.update(s.id, { autoDepth: el.checked });
+      return;
+    }
+    if (key === 'kind') {
+      // otro formato de tarjeta: el nombre automático cambia con él
+      const auto = !s.name || /^Tarjetas /.test(s.name);
+      const next = defaultCards(el.value);
+      editor.update(s.id, { kind: next.kind, ...(auto ? { name: next.name } : {}) });
+      makeRoom(s.id);
       return;
     }
     if (key === 'support') {
@@ -435,10 +486,11 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       const resized = resizePolygon(s, key === 'w' ? Math.max(0.5, v) : size.w, key === 'h' ? Math.max(0.5, v) : size.h);
       patch = { points: resized.points };
     } else {
-      const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1 }[key];
+      const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1, n: 1, gap: 0.8 }[key];
       patch = { [key]: min !== undefined ? Math.max(min, v) : v };
+      if (key === 'n') patch.n = Math.min(40, Math.round(patch.n));
       // escribir la profundidad de un disco a mano quita la automática
-      if (key === 'depth' && s.type === 'hdd') patch.autoDepth = false;
+      if (key === 'depth' && (s.type === 'hdd' || s.type === 'cards')) patch.autoDepth = false;
     }
     editor.update(s.id, patch, false);
     commitSoon();
@@ -506,7 +558,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       const li = document.createElement('li');
       li.className = s.id === selected ? 'is-selected' : '';
       const size = shapeSize(s);
-      const dims = isPhoto(s) ? photoSummary(s, fmt) : isHdd(s) ? hddSummary(s, fmt)
+      const dims = isPhoto(s) ? photoSummary(s, fmt) : isHdd(s) ? hddSummary(s, fmt) : isCards(s) ? cardSummary(s, fmt)
         : `${s.type === 'circle' || s.type === 'finger' ? `Ø ${fmt(s.d)}` : `${fmt(size.w)} × ${fmt(size.h)}`} mm`;
       li.innerHTML = `<button type="button"><b></b><small>${SHAPE_TYPES[s.type]} · ${dims} · ${fmt(s.depth)} mm de hondo</small></button>`;
       li.querySelector('b').textContent = s.name || SHAPE_TYPES[s.type];
@@ -525,8 +577,8 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const max = customDimensions(C.opts).maxDepth;
     let changed = false;
     const next = C.shapes.map((s) => {
-      if (!hddIsAuto(s)) return s;
-      const depth = hddAutoDepth(s, max);
+      if (!isAutoDepth(s)) return s;
+      const depth = autoDepth(s, max);
       if (depth === s.depth) return s;
       changed = true;
       return { ...s, depth };
@@ -595,7 +647,8 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       },
       holes: holeMeasures(shapes, o).map((m) => ({
         x: m.cx, y: m.cy, z: d.wallTop + 1,
-        html: `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>hueco ${m.round ? `Ø ${fmt(m.w)}` : `${fmt(m.w)} × ${fmt(m.h)}`} mm · ${fmt(m.depth)} mm de hondo</span>${m.out > 0 ? `<span>sobresale ${fmt(m.out)} mm</span>` : ''}`,
+        html: m.n ? `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>${m.n} ${m.n > 1 ? 'huecos' : 'hueco'} de ${fmt(m.w)} × ${fmt(m.h)} mm · ${fmt(m.depth)} mm de hondo</span>`
+          : `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>hueco ${m.round ? `Ø ${fmt(m.w)}` : `${fmt(m.w)} × ${fmt(m.h)}`} mm · ${fmt(m.depth)} mm de hondo</span>${m.out > 0 ? `<span>sobresale ${fmt(m.out)} mm</span>` : ''}`,
       })),
     };
   }

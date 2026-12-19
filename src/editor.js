@@ -5,6 +5,7 @@ import { shapeOutline, shapeParts, shapeBounds, polygonFromPoints, SHAPE_TYPES }
 import { snapMove, measureGaps, unionBounds, moveBounds, align, distribute } from './core/arrange.js';
 import { ORIENTATIONS } from './core/photo.js';
 import { HDD_ORIENTATIONS } from './core/hdd.js';
+import { CARD_TYPES } from './core/cards.js';
 import { PITCH, BIN_CLEARANCE, BIN_CORNER_RADIUS } from './core/spec.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -249,7 +250,9 @@ export class ShapeEditor {
       const label = el('text', { x: s.x, y: this.sy(s.y), class: 'ed-label' }, g);
       label.textContent = s.name || SHAPE_TYPES[s.type];
       const sub = el('text', { x: s.x, y: this.sy(s.y) + 13 * px, class: 'ed-sub' }, g);
-      const orient = (s.type === 'hdd' ? HDD_ORIENTATIONS : ORIENTATIONS)[s.orient];
+      const orient = s.type === 'cards'
+        ? `${s.n} × ${CARD_TYPES[s.kind]?.name ?? 'SD'}${s.orient === 'flat' ? ' tumbadas' : ''}`
+        : (s.type === 'hdd' ? HDD_ORIENTATIONS : ORIENTATIONS)[s.orient];
       sub.textContent = orient ? `${orient} · ${r2(s.depth)} mm` : `${r2(s.depth)} mm`;
     }
     if (this.selected && this.selection.size === 1) this.drawHandles(this.shapes.find((s) => s.id === this.selected));
@@ -268,7 +271,10 @@ export class ShapeEditor {
     const sel = this.shapes.filter((s) => this.selection.has(s.id));
     const b = unionBounds(sel.map(shapeBounds).filter(Boolean));
     if (!b) return;
-    const others = this.shapes.filter((s) => !this.selection.has(s.id) && s.type !== 'finger').map(shapeBounds).filter(Boolean);
+    // holgura de cada hueco: las tarjetas llevan la suya ya dentro del contorno
+    const clearOf = (s) => (s.type === 'cards' ? 0 : this.clearance);
+    const others = this.shapes.filter((s) => !this.selection.has(s.id) && s.type !== 'finger')
+      .map((s) => { const ob = shapeBounds(s); return ob && { ...ob, c: clearOf(s) }; }).filter(Boolean);
     const box = { x0: 0, y0: 0, x1: this.dims.width, y1: this.dims.depth };
     if (this.selection.size > 1) {
       el('rect', { x: b.x0, y: this.sy(b.y1), width: b.x1 - b.x0, height: b.y1 - b.y0, class: 'ed-group' }, this.gMeasure);
@@ -279,6 +285,7 @@ export class ShapeEditor {
     }
     const equal = new Set((this.guides?.equal ?? []).map((e) => `${e.axis}:${r2(e.gap)}`));
     const c = this.clearance;
+    const cSel = Math.max(...sel.map(clearOf));
     for (const m of measureGaps(b, others, box)) {
       const [x1, y1, x2, y2] = m.line;
       const axis = m.dir === 'left' || m.dir === 'right' ? 'x' : 'y';
@@ -291,7 +298,7 @@ export class ShapeEditor {
         else el('line', { x1: x - tick, y1: this.sy(y), x2: x + tick, y2: this.sy(y) }, g);
       }
       // pared que queda de verdad (los huecos llevan holgura alrededor)
-      const wall = m.gap - (m.toWall ? c : 2 * c);
+      const wall = m.gap - cSel - (m.toWall ? 0 : m.other?.c ?? c);
       const text = c > 0 ? `${fmtMM(m.gap)} mm · pared ${fmtMM(Math.max(0, wall))} mm` : `${fmtMM(m.gap)} mm`;
       const w = text.length * 6.1 * px + 8 * px, h = 15 * px;
       // la etiqueta, en medio de la línea pero sin salirse del dibujo
