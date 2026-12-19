@@ -37,7 +37,7 @@ function simplify(pts, tol) {
 }
 
 export const TOOL_HINTS = {
-  select: 'Arrastra para mover (el imán la pega a bordes y centros; con Alt se mueve libre). Mayús + clic o un recuadro para elegir varias; ⌘/Ctrl A, todas. Flechas: 0,5 mm (con Mayús, 5 mm).',
+  select: 'Arrastra para mover (el imán la pega a bordes y centros; con Alt se mueve libre). Mayús + clic o un recuadro para elegir varias; ⌘/Ctrl A, todas; ⌘/Ctrl D, duplicar. Flechas: 0,5 mm (con Mayús, 5 mm).',
   rect: 'Arrastra para dibujar un rectángulo. Luego ajusta sus medidas exactas en el panel.',
   circle: 'Arrastra desde el centro hacia fuera para dibujar un círculo.',
   polygon: 'Haz clic para añadir puntos. Cierra la forma haciendo clic en el primer punto, con doble clic o con Intro. Esc cancela.',

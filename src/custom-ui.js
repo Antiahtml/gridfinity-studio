@@ -449,11 +449,44 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     if (e.target.type === 'number' && isPreset(C.shapes.find((x) => x.id === selected))) makeRoom(selected);
   });
 
-  $('#shape-dup').addEventListener('click', () => {
-    const s = C.shapes.find((x) => x.id === selected);
-    if (!s) return;
-    const { id, ...rest } = s;
-    editor.add({ ...structuredClone(rest), name: `${s.name || SHAPE_TYPES[s.type]} (copia)`, x: s.x + 5, y: s.y - 5 });
+  /**
+   * Nombre de una copia: si acaba en « · n» (los discos y cámaras en serie)
+   * sigue la numeración; si no, «… · 2», «… · 3»…; en el modo libre, «(copia)».
+   */
+  function copyName(s) {
+    const name = s.name || SHAPE_TYPES[s.type];
+    if (C.mode === 'free') return `${name} (copia)`.slice(0, 40);
+    const base = name.replace(/ · \d+$/, '');
+    const used = C.shapes.map((x) => x.name ?? '').filter((n) => n === base || n.startsWith(`${base} · `));
+    const nums = used.map((n) => Number(n.slice(base.length + 3)) || 1);
+    return `${base.slice(0, 34)} · ${Math.max(1, ...nums) + 1}`;
+  }
+
+  /** Duplica las formas elegidas. Con discos o cámaras, cada copia va a un sitio libre y la caja crece si hace falta. */
+  function duplicateSelected() {
+    const ids = new Set(editor.selection);
+    const originals = C.shapes.filter((x) => ids.has(x.id));
+    if (!originals.length) return;
+    const added = [];
+    for (const s of originals) {
+      const { id, ...rest } = structuredClone(s);
+      const copy = { ...rest, name: copyName(s) };
+      if (C.mode === 'free') editor.add({ ...copy, x: s.x + 5, y: s.y - 5 });
+      else editor.add({ ...copy, ...placeNewShape(C.shapes, copy, C.opts) });
+      added.push(editor.selected);
+    }
+    if (C.mode !== 'free') growIfNeeded();
+    editor.selectMany(added);
+  }
+  $('#shape-dup').addEventListener('click', duplicateSelected);
+  // ⌘D / Ctrl+D duplica lo elegido
+  window.addEventListener('keydown', (e) => {
+    if (!isActive() || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'd') return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || document.querySelector('dialog[open]')) return;
+    if (!editor.selection.size) return;
+    e.preventDefault();
+    duplicateSelected();
   });
   // borra todas las formas elegidas en el editor
   $('#shape-del').addEventListener('click', () => {
