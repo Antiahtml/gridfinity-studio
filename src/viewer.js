@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const PIECE_COLORS = [0xe8833a, 0x3f8fd2, 0x55a868, 0xc9a227, 0x9b6fc4, 0xd25a6c];
 const SPACER_COLOR = 0x9aa1aa;
@@ -80,6 +81,8 @@ export class Viewer {
     };
     removeAll(this.content);
     removeAll(this.extras);
+    this.setGhosts([]);
+    this.setDims(null);
   }
 
   /** Muestra el resultado del worker. */
@@ -140,7 +143,7 @@ export class Viewer {
    * Muestra una sola pieza (por ejemplo, una caja).
    * @param {{geometry:{positions,indices}, color?:number, key:string, box:{x0,y0,x1,y1,z}}} model
    */
-  showModel({ geometry, color = 0xe8833a, key, box }) {
+  showModel({ geometry, color = 0xe8833a, key, box, ghosts = [], dims = null }) {
     this.clear();
     this.result = null;
     this.pieceObjects = null;
@@ -150,6 +153,8 @@ export class Viewer {
     this.geometries = [geo];
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.6, flatShading: true }));
     this.content.add(mesh);
+    this.setGhosts(ghosts);
+    this.setDims(dims);
 
     const w = box.x1 - box.x0, d = box.y1 - box.y0;
     const floor = new THREE.Mesh(
@@ -160,11 +165,124 @@ export class Viewer {
     this.extras.add(floor);
 
     this.drawerBox = box;
-    this.boxHeight = box.z;
+    // el encuadre cuenta también lo que sobresalen los objetos
+    const top = (p) => p.z + (p.kind === 'box' ? p.sz : p.axis === 'z' ? p.len : p.d) / 2;
+    this.boxHeight = Math.max(box.z, ...ghosts.flatMap((g) => g.parts.map(top)));
     if (key !== this.lastBoundsKey) {
       this.lastBoundsKey = key;
       this.fit();
     }
+  }
+
+  /**
+   * Objetos guardados (discos…) dibujados semitransparentes dentro de la caja,
+   * para ver cómo quedan: cuánto sobresalen y cuánto hueco les sobra.
+   * @param {{cx,cy,z0,sx,sy,sz,r,rot}[]} ghosts
+   */
+  setGhosts(ghosts = []) {
+    if (this.ghosts) {
+      this.ghosts.traverse((o) => o.geometry?.dispose?.());
+      for (const m of this.ghostMats ?? []) m.dispose();
+      this.ghosts.removeFromParent();
+    }
+    this.ghosts = new THREE.Group();
+    this.ghosts.visible = this.showGhosts !== false;
+    this.scene.add(this.ghosts);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x2f3a48, roughness: 0.45, metalness: 0.1, transparent: true, opacity: 0.38, depthWrite: false,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0x1b2430, transparent: true, opacity: 0.5, depthWrite: false });
+    this.ghostMats = [bodyMat, edgeMat];
+    for (const g of ghosts) {
+      const item = new THREE.Group();
+      for (const p of g.parts) {
+        let geo;
+        if (p.kind === 'box') {
+          geo = new RoundedBoxGeometry(p.sx, p.sy, p.sz, 3, Math.max(0, Math.min(p.r, p.sx / 2, p.sy / 2, p.sz / 2) - 0.01));
+        } else {
+          geo = new THREE.CylinderGeometry(p.d / 2, p.d / 2, p.len, 40); // a lo largo de y
+          if (p.axis === 'x') geo.rotateZ(Math.PI / 2);
+          if (p.axis === 'z') geo.rotateX(Math.PI / 2);
+        }
+        const body = new THREE.Mesh(geo, bodyMat);
+        body.renderOrder = 2; // después de la caja, para que se vea a través
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), edgeMat);
+        edges.renderOrder = 3;
+        for (const m of [body, edges]) {
+          m.position.set(p.x, p.y, p.z);
+          item.add(m);
+        }
+      }
+      item.rotation.z = (g.rot * Math.PI) / 180;
+      item.position.set(g.cx, g.cy, 0);
+      this.ghosts.add(item);
+    }
+  }
+
+  /**
+   * Cotas de la caja (ancho, fondo y alto por fuera) y etiqueta de cada hueco.
+   * @param {{box:{x0,y0,x1,y1,z}, text:{w:string,d:string,h:string}, holes:{x,y,z,html:string}[]}|null} dims
+   */
+  setDims(dims) {
+    if (this.dims) {
+      this.dims.traverse((o) => {
+        if (o.isCSS2DObject) o.element.remove();
+        o.geometry?.dispose?.();
+        o.material?.dispose?.();
+      });
+      this.dims.removeFromParent();
+    }
+    this.dims = new THREE.Group();
+    this.dims.visible = !!this.showDims;
+    this.scene.add(this.dims);
+    if (!dims) return;
+
+    const { x0, y0, x1, y1, z } = dims.box;
+    const size = Math.max(x1 - x0, y1 - y0);
+    const off = Math.max(8, size * 0.07); // separación de la cota respecto a la caja
+    const tick = off * 0.35;
+    const mat = new THREE.LineBasicMaterial({ color: 0x2b3440, depthTest: false, transparent: true });
+    const v = (x, y, zz) => new THREE.Vector3(x, y, zz);
+    const segs = (pts) => {
+      const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat);
+      line.renderOrder = 5;
+      this.dims.add(line);
+    };
+    const label = (html, pos, cls = 'dim-label') => {
+      const el = document.createElement('div');
+      el.className = cls;
+      el.innerHTML = html;
+      const o = new CSS2DObject(el);
+      o.position.copy(pos);
+      this.dims.add(o);
+    };
+
+    // ancho, por delante de la caja
+    const yf = y0 - off;
+    segs([v(x0, yf, 0), v(x1, yf, 0), v(x0, y0, 0), v(x0, yf - tick, 0), v(x1, y0, 0), v(x1, yf - tick, 0)]);
+    label(dims.text.w, v((x0 + x1) / 2, yf, 0));
+    // fondo, a la izquierda
+    const xl = x0 - off;
+    segs([v(xl, y0, 0), v(xl, y1, 0), v(x0, y0, 0), v(xl - tick, y0, 0), v(x0, y1, 0), v(xl - tick, y1, 0)]);
+    label(dims.text.d, v(xl, (y0 + y1) / 2, 0));
+    // alto, en la esquina trasera derecha (así no se monta con la del ancho)
+    const xr = x1 + off * 0.7, yr = y1 + off * 0.7;
+    segs([v(xr, yr, 0), v(xr, yr, z), v(x1, y1, z), v(xr, yr, z), v(x1, y1, 0), v(xr, yr, 0)]);
+    label(dims.text.h, v(xr, yr, z / 2));
+
+    for (const h of dims.holes) label(h.html, v(h.x, h.y, h.z), 'dim-label dim-hole');
+  }
+
+  /** Enseña u oculta las cotas. */
+  setDimsVisible(on) {
+    this.showDims = on;
+    if (this.dims) this.dims.visible = on;
+  }
+
+  /** Enseña u oculta los objetos semitransparentes. */
+  setGhostsVisible(on) {
+    this.showGhosts = on;
+    if (this.ghosts) this.ghosts.visible = on;
   }
 
   /** Contorno del cajón y suelo de referencia. */

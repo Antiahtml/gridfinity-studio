@@ -218,8 +218,8 @@
               </label>
             </div>
             <label class="field">
-              <span>Altura <i class="hint" title="Unidades de 7 mm, medidas desde la base hasta lo alto de la pared (sin el labio).">?</i></span>
-              <span class="input"><input type="number" min="2" max="30" step="1" data-bin="heightUnits" /><em>u</em></span>
+              <span>Altura <i class="hint" title="Múltiplos de 7 mm, como manda el estándar Gridfinity: si escribes otra medida se ajusta a la más cercana. Se mide desde la base hasta lo alto de la pared, sin el labio.">?</i></span>
+              <span class="input"><input type="number" min="14" max="210" step="7" data-unit="7" data-bin="heightUnits" /><em>mm</em></span>
             </label>
             <p class="note bin-hint" id="bin-height-hint"></p>
           </section>
@@ -321,8 +321,10 @@
               <div class="segmented" role="radiogroup" aria-label="Tipo de caja">
                 <label><input type="radio" name="cmode" value="free" data-cmode /><span>Libre</span></label>
                 <label><input type="radio" name="cmode" value="photo" data-cmode /><span>Fotografía</span></label>
+                <label><input type="radio" name="cmode" value="hdd" data-cmode /><span>Discos</span></label>
               </div>
             </div>
+            <p class="note when-hdd-mode photo-note">Busca cada disco en el catálogo o mídelo; la caja crece sola si no cabe. Arrastra los discos en el editor para colocarlos a tu gusto.</p>
             <p class="note when-photo-mode photo-note">Cada cámara u objetivo se mide en su plano; la caja crece sola si no cabe. Arrastra las piezas en el editor para colocarlas a tu gusto.</p>
             <label class="field">
               <span>Nombre</span>
@@ -350,8 +352,8 @@
               </label>
             </div>
             <label class="field">
-              <span>Altura <i class="hint" title="Unidades de 7 mm, desde la base hasta lo alto de la pared (sin el labio).">?</i></span>
-              <span class="input"><input type="number" min="2" max="30" step="1" data-copt="heightUnits" /><em>u</em></span>
+              <span>Altura <i class="hint" title="Múltiplos de 7 mm, como manda el estándar Gridfinity: si escribes otra medida se ajusta a la más cercana. Se mide desde la base hasta lo alto de la pared, sin el labio.">?</i></span>
+              <span class="input"><input type="number" min="14" max="210" step="7" data-unit="7" data-copt="heightUnits" /><em>mm</em></span>
             </label>
             <p class="note bin-hint" id="custom-height-hint"></p>
             <button type="button" class="link-btn" id="custom-fit">Ajustar la caja a los huecos</button>
@@ -373,7 +375,7 @@
               </label>
               <label class="field when-custom-light">
                 <span>Alto del borde</span>
-                <span class="input"><input type="number" step="1" min="1" max="30" data-copt="rimUnits" /><em>u</em></span>
+                <span class="input"><input type="number" step="7" min="7" max="210" data-unit="7" data-copt="rimUnits" title="En múltiplos de 7 mm" /><em>mm</em></span>
               </label>
             </div>
             <label class="switch">
@@ -435,10 +437,42 @@
             <button type="button" data-tool="polygon" class="when-free-mode" title="Polígono punto a punto (P)">Polígono</button>
             <button type="button" data-tool="draw" class="when-free-mode" title="Contorno a mano alzada (L)">A mano</button>
             <button type="button" class="photo-tool when-photo-mode" id="photo-add-top">+ Cámara u objetivo</button>
+            <button type="button" class="photo-tool when-hdd-mode" id="hdd-add-top">+ Disco (HDD o SSD)</button>
             <button type="button" data-tool="finger" title="Hueco para el dedo (D)">Dedo</button>
             <span class="sep"></span>
             <button type="button" id="ed-undo" title="Deshacer (Ctrl/⌘ Z)" aria-label="Deshacer">↶</button>
             <button type="button" id="ed-redo" title="Rehacer (Ctrl/⌘ Mayús Z)" aria-label="Rehacer">↷</button>
+          </div>
+          <div class="arrange-bar" role="toolbar" aria-label="Alinear y repartir">
+            <button type="button" id="ed-magnet" class="ab-magnet" aria-pressed="true" title="Imán: al arrastrar, se pega a los bordes y centros de los demás huecos y de la caja, y a la misma separación que ya hay entre otros. Con Alt pulsado se mueve libre."><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3" class="tip"/></svg><span>Imán</span></button>
+            <span class="sep"></span>
+            <span class="ab-group" role="group" aria-label="Alinear">
+              <button type="button" data-align="left" title="Alinear a la izquierda"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2v16"/><rect x="5" y="4" width="10" height="4" rx="1"/><rect x="5" y="11" width="6" height="4" rx="1"/></svg></button>
+              <button type="button" data-align="hcenter" title="Centrar en horizontal"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16"/><rect x="4" y="4" width="12" height="4" rx="1"/><rect x="6" y="11" width="8" height="4" rx="1"/></svg></button>
+              <button type="button" data-align="right" title="Alinear a la derecha"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 2v16"/><rect x="5" y="4" width="10" height="4" rx="1"/><rect x="9" y="11" width="6" height="4" rx="1"/></svg></button>
+              <button type="button" data-align="back" title="Alinear arriba (al fondo)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 3h16"/><rect x="4" y="5" width="4" height="10" rx="1"/><rect x="11" y="5" width="4" height="6" rx="1"/></svg></button>
+              <button type="button" data-align="vcenter" title="Centrar en vertical"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h16"/><rect x="4" y="4" width="4" height="12" rx="1"/><rect x="11" y="6" width="4" height="8" rx="1"/></svg></button>
+              <button type="button" data-align="front" title="Alinear abajo (delante)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 17h16"/><rect x="4" y="5" width="4" height="10" rx="1"/><rect x="11" y="9" width="4" height="6" rx="1"/></svg></button>
+            </span>
+            <span class="ab-to segmented small" role="radiogroup" aria-label="Alinear con">
+              <label title="Alinea con el conjunto de huecos elegidos"><input type="radio" name="align-to" value="each" checked /><span>Entre sí</span></label>
+              <label title="Alinea con la caja (con su pared mínima)"><input type="radio" name="align-to" value="box" /><span>A la caja</span></label>
+            </span>
+            <span class="sep"></span>
+            <span class="ab-group" role="group" aria-label="Repartir">
+              <button type="button" data-dist="x" data-mode="equal" title="Repartir a lo ancho con la misma separación (no mueve el primero ni el último)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 3v14M18 3v14"/><rect x="5" y="6" width="3" height="8" rx="1"/><rect x="12" y="6" width="3" height="8" rx="1"/></svg></button>
+              <button type="button" data-dist="y" data-mode="equal" title="Repartir a lo largo con la misma separación (no mueve el primero ni el último)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2h14M3 18h14"/><rect x="6" y="5" width="8" height="3" rx="1"/><rect x="6" y="12" width="8" height="3" rx="1"/></svg></button>
+              <button type="button" data-dist="x" data-mode="fill" title="Repartir por todo el ancho de la caja: la misma separación entre huecos y con las paredes"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="2"/><rect x="5" y="6" width="3" height="8" rx="1"/><rect x="12" y="6" width="3" height="8" rx="1"/></svg></button>
+              <button type="button" data-dist="y" data-mode="fill" title="Repartir por todo el largo de la caja: la misma separación entre huecos y con las paredes"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="1.5" width="14" height="17" rx="2"/><rect x="6" y="5" width="8" height="3" rx="1"/><rect x="6" y="12" width="8" height="3" rx="1"/></svg></button>
+            </span>
+            <span class="sep"></span>
+            <label class="ab-gap" title="Grosor de la pared de plástico que queda entre dos huecos (ya descontada la holgura)">Pared
+              <span class="input"><input type="number" id="ed-gap" step="0.5" min="0" value="3" /><em>mm</em></span></label>
+            <span class="ab-group" role="group" aria-label="Separar con esa pared">
+              <button type="button" data-dist="x" data-mode="gap" title="Separar a lo ancho dejando esa pared entre huecos"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="5" height="10" rx="1"/><rect x="13" y="5" width="5" height="10" rx="1"/><path d="M8 10h4M8 8v4M12 8v4"/></svg></button>
+              <button type="button" data-dist="y" data-mode="gap" title="Separar a lo largo dejando esa pared entre huecos"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="2" width="10" height="5" rx="1"/><rect x="5" y="13" width="10" height="5" rx="1"/><path d="M10 8v4M8 8h4M8 12h4"/></svg></button>
+            </span>
+            <span class="ab-count" id="ed-arrange-count"></span>
           </div>
           <div id="editor-canvas" class="editor-canvas"></div>
           <p id="editor-hint" class="editor-hint"></p>
@@ -448,6 +482,8 @@
           <button type="button" id="view-iso" title="Vista en perspectiva">3D</button>
           <button type="button" id="view-top" title="Vista desde arriba">Planta</button>
           <label class="toggle" data-panel="baseplate"><input type="checkbox" id="explode" checked /> Separar piezas</label>
+          <label class="toggle" data-panel="custom" title="Muestra las medidas de la caja y de cada hueco"><input type="checkbox" id="show-dims" /> Medidas</label>
+          <label class="toggle when-preset-mode" data-panel="custom" title="Dibuja lo que se guarda semitransparente dentro de la caja"><input type="checkbox" id="show-ghosts" checked /> <span class="when-hdd-mode">Ver discos</span><span class="when-photo-mode">Ver cámaras y objetivos</span></label>
         </div>
         <div id="status" class="status" hidden>Generando…</div>
         <div id="error" class="error" hidden></div>
@@ -484,6 +520,16 @@
                 </div>
               </div>
             </div>
+            <div class="when-hdd photo-props">
+              <p class="photo-summary" id="hdd-summary"></p>
+              <button type="button" class="primary-soft" id="shape-edit-hdd">Editar medidas del disco</button>
+              <label class="check small" title="El hueco aprovecha la altura de la caja, dejando que el disco sobresalga lo suficiente para cogerlo. Si escribes la profundidad a mano, se desactiva."><input type="checkbox" data-prop="autoDepth" /> Profundidad automática (según la altura de la caja)</label>
+              <div class="chips three" role="radiogroup" aria-label="Cómo se guarda el disco">
+                <label><input type="radio" name="shape-hdd-orient" data-prop="orient" value="flat" /><span>Tumbado</span></label>
+                <label><input type="radio" name="shape-hdd-orient" data-prop="orient" value="edge" /><span>De canto</span></label>
+                <label><input type="radio" name="shape-hdd-orient" data-prop="orient" value="upright" /><span>De pie</span></label>
+              </div>
+            </div>
             <div class="row two when-shape-wh">
               <label class="field"><span>Ancho</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="w" /><em>mm</em></span></label>
               <label class="field"><span>Fondo</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="h" /><em>mm</em></span></label>
@@ -513,6 +559,7 @@
               </span>
             </div>
             <button type="button" class="primary-soft big when-photo-mode" id="photo-add">+ Añadir cámara u objetivo</button>
+            <button type="button" class="primary-soft big when-hdd-mode" id="hdd-add">+ Añadir disco (HDD o SSD)</button>
             <ul id="shape-list" class="shape-list"></ul>
           </section>
 

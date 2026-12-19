@@ -9,8 +9,9 @@ import { PITCH, HEIGHT_UNIT, BIN_CLEARANCE, BIN_CORNER_RADIUS, BIN_FOOT_HEIGHT, 
 import { buildBin, binDimensions, DEFAULT_BIN } from './bin.js';
 import {
   photoParts, PHOTO_TYPES, ORIENTATIONS, CAMERA_TYPES, LENS_TYPES, lensSections, lensSteps, withLensTotals, cameraAccessories,
-  usesSaddles, lensSaddles, lensStops, stopEnds,
+  usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES,
 } from './photo.js';
+import { hddParts, sanitizeHdd, hddFootprint, hddDims } from './hdd.js';
 
 export const DEFAULT_CUSTOM = {
   cellsX: 2,
@@ -40,6 +41,9 @@ export function isLightBox(userOpts, shapes) {
   return !!o.lightBox && shapes.some(usesSaddles) && shapes.every((s) => usesSaddles(s) || s.type === 'finger');
 }
 
+/** Tipos de caja: libre, fotografía o discos duros. */
+export const MODES = ['free', 'photo', 'hdd'];
+
 export const SIDES = { front: 'delante', back: 'detrás', left: 'izquierda', right: 'derecha' };
 const OUTSIDE = 30; // cuánto se prolonga la zona permitida por un lado abierto
 
@@ -65,9 +69,11 @@ export const SHAPE_TYPES = {
   polygon: 'Forma libre',
   finger: 'Hueco para el dedo',
   ...PHOTO_TYPES,
+  hdd: 'Disco externo',
 };
 
 const isPhoto = (s) => s.type === 'camera' || s.type === 'lens';
+const isPreset = (s) => isPhoto(s) || s.type === 'hdd';
 
 /** Formas de ejemplo para que el editor no empiece vacío. */
 export function exampleShapes() {
@@ -127,8 +133,8 @@ function circlePts(d, quality) {
 function localParts(s, quality) {
   if (s.type === 'rect') return [roundedRect(s.w, s.h, s.r, quality)];
   if (s.type === 'circle' || s.type === 'finger') return [circlePts(s.d, quality)];
-  if (isPhoto(s)) {
-    return photoParts(s)
+  if (isPreset(s)) {
+    return (s.type === 'hdd' ? hddParts(s) : photoParts(s))
       .filter((p) => (p.kind === 'circle' ? p.d > 0.1 : p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1))
       .map((p) => (p.kind === 'circle'
         ? circlePts(p.d, quality).map(([x, y]) => [x + p.cx, y + p.cy])
@@ -193,7 +199,7 @@ export function resizePolygon(s, w, h) {
 export function shapeSize(s) {
   if (s.type === 'rect') return { w: s.w, h: s.h };
   if (s.type === 'circle' || s.type === 'finger') return { w: s.d, h: s.d };
-  const pts = isPhoto(s) ? localParts(s, 4).flat() : (s.points ?? []);
+  const pts = isPreset(s) ? localParts(s, 4).flat() : (s.points ?? []);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   if (!xs.length) return { w: 0, h: 0 };
   return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
@@ -371,6 +377,7 @@ export function sanitizeDesign(data) {
     };
     if (s.type === 'rect') Object.assign(out, { w: NUM(s.w, 0.5, 600) ?? 20, h: NUM(s.h, 0.5, 600) ?? 20, r: NUM(s.r, 0, 300) ?? 0 });
     else if (s.type === 'circle' || s.type === 'finger') out.d = NUM(s.d, 0.5, 600) ?? 20;
+    else if (s.type === 'hdd') Object.assign(out, sanitizeHdd(s, NUM));
     else if (isPhoto(s)) {
       out.orient = ORIENTATIONS[s.orient] && (s.type === 'lens' || s.orient !== 'vertical-front') ? s.orient : 'vertical';
       if (s.type === 'lens') {
@@ -401,7 +408,145 @@ export function sanitizeDesign(data) {
   // ids repetidos → nuevos
   const seen = new Set();
   for (const s of shapes) { if (seen.has(s.id)) s.id = newShapeId(shapes); seen.add(s.id); }
-  return { opts: o, shapes, name, mode: data.mode === 'photo' ? 'photo' : 'free' };
+  return { opts: o, shapes, name, mode: MODES.includes(data.mode) ? data.mode : 'free' };
+}
+
+// ---------- vista previa: medidas en 3D ----------
+
+/**
+ * Medidas de cada hueco tal y como sale en el plástico (con la holgura):
+ * ancho × fondo vistos desde arriba, en los ejes de la caja, y su hondo.
+ * Coordenadas del modelo 3D (las de la caja más la holgura de la base).
+ * @returns {{id:string, name:string, type:string, cx:number, cy:number, w:number, h:number, round:boolean, depth:number, out:number|null}[]}
+ */
+export function holeMeasures(shapes, userOpts = {}) {
+  const o = { ...DEFAULT_CUSTOM, ...userOpts };
+  const d = customDimensions(o);
+  const c = Number(o.clearance) || 0;
+  const r2 = (v) => Math.round(v * 10) / 10;
+  return shapes.map((s) => {
+    const round = s.type === 'circle' || s.type === 'finger';
+    const quarter = Math.round((((s.rot || 0) % 180) + 180) % 180 / 90) % 2 === 1;
+    let w, h, out = null;
+    if (s.type === 'hdd') {
+      // solo la carcasa: los huecos para el dedo no cuentan
+      const f = hddFootprint(s);
+      [w, h] = quarter ? [f.y, f.x] : [f.x, f.y];
+    } else if (round || (s.type === 'rect' && !(s.rot % 90))) {
+      const z = shapeSize(s);
+      [w, h] = quarter ? [z.h, z.w] : [z.w, z.h];
+    } else {
+      const b = shapeBounds(s) ?? { x0: 0, x1: 0, y0: 0, y1: 0 };
+      [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
+    }
+    const depth = Math.max(0, Math.min(Number(s.depth) || 0, d.maxDepth));
+    if (s.type === 'hdd') out = r2(Math.max(0, hddFootprint(s).z - depth));
+    return {
+      id: s.id, name: s.name ?? '', type: s.type,
+      cx: s.x + BIN_CLEARANCE, cy: s.y + BIN_CLEARANCE,
+      w: r2(w + 2 * c), h: r2(h + 2 * c), round, depth: r2(depth), out,
+    };
+  });
+}
+
+// ---------- vista previa: los objetos dentro de la caja ----------
+
+/**
+ * Pieza de un objeto fantasma: bloque (con esquinas redondeadas) o cilindro
+ * a lo largo de un eje. Medidas en mm; centro relativo al centro de la forma,
+ * salvo z, que es absoluta.
+ * @typedef {{kind:'box', x:number, y:number, z:number, sx:number, sy:number, sz:number, r:number}
+ *   | {kind:'cyl', axis:'x'|'y'|'z', x:number, y:number, z:number, d:number, len:number}} GhostPart
+ */
+
+/**
+ * Cámara de pie (apoyada en su base, la pantalla atrás): x = ancho, y = fondo
+ * (delante = −y, por donde sale el objetivo), z = alto desde la base.
+ */
+function cameraGhostParts(s) {
+  const pos = (v) => Math.max(0, Number(v) || 0);
+  const w = pos(s.w), h = pos(s.h), bd = pos(s.bd), gd = pos(s.gd), gw = Math.min(pos(s.gw), w);
+  const pw = Math.min(pos(s.pw), w), ph = Math.min(pos(s.ph), h * 0.6);
+  const ld = pos(s.ld), ll = pos(s.ll);
+  const r = Math.min(pos(s.r), bd / 2 - 0.05, (h - ph) / 2 - 0.05, 6);
+  const mx = Math.max(-w / 2, Math.min(w / 2, Number(s.mx) || 0));
+  const body = h - ph;
+  const parts = [{ kind: 'box', x: 0, y: 0, z: body / 2, sx: w, sy: bd, sz: body, r: Math.max(0, r) }];
+  if (ph > 0 && pw > 0) parts.push({ kind: 'box', x: mx, y: 0, z: body + ph / 2, sx: pw, sy: bd * 0.85, sz: ph, r: Math.min(3, pw / 4, ph / 2 - 0.05) });
+  if (gd > bd && gw > 0) parts.push({ kind: 'box', x: -w / 2 + gw / 2, y: bd / 2 - gd / 2, z: body / 2, sx: gw, sy: gd, sz: body, r: Math.max(0, Math.min(r * 1.5, gw / 2 - 0.05, 8)) });
+  if (ld > 0 && ll > 0) parts.push({ kind: 'cyl', axis: 'y', x: mx, y: -bd / 2 - ll / 2, z: Math.max(ld / 2, body / 2), d: ld, len: ll });
+  for (const a of cameraAccessories(s)) {
+    const y = bd / 2 - a.y; // desde la trasera
+    if (a.t === 'strap') {
+      const sides = a.side === 'both' ? [-1, 1] : [a.side === 'left' ? -1 : 1];
+      for (const sg of sides) parts.push({ kind: 'box', x: sg * (w / 2 + a.out / 2), y, z: a.z, sx: a.out, sy: a.w, sz: a.h, r: 0.5 });
+      continue;
+    }
+    const z0 = accessoryBase(s, a);
+    if (ACCESSORY_TYPES[a.t].round) parts.push({ kind: 'cyl', axis: 'z', x: a.x, y, z: z0 + a.h / 2, d: a.w, len: a.h });
+    else parts.push({ kind: 'box', x: a.x, y, z: z0 + a.h / 2, sx: a.w, sy: a.d, sz: a.h, r: Math.min(1.5, a.w / 4, a.h / 2 - 0.05) });
+  }
+  if (s.orient !== 'horizontal') return parts;
+  // tumbada boca arriba: la pantalla abajo y el frontal (con el objetivo) mirando arriba.
+  // El alto pasa a ser el fondo en planta (la base en −y) y el fondo pasa a ser el alto.
+  const swapAxis = { x: 'x', y: 'z', z: 'y' };
+  return parts.map((p) => {
+    const q = { ...p, x: p.x, y: p.z - h / 2, z: bd / 2 - p.y };
+    if (p.kind === 'box') Object.assign(q, { sy: p.sz, sz: p.sy });
+    else q.axis = swapAxis[p.axis];
+    return q;
+  });
+}
+
+/**
+ * Objetos guardados (discos, cámaras, objetivos) para dibujarlos
+ * semitransparentes dentro de la caja en la vista 3D, apoyados donde quedan
+ * de verdad. Coordenadas del modelo 3D (las de la caja más la holgura de la base).
+ * @returns {{id:string, name:string, type:string, cx:number, cy:number, rot:number, parts:GhostPart[]}[]}
+ */
+export function presetGhosts(shapes, userOpts = {}) {
+  const o = { ...DEFAULT_CUSTOM, ...userOpts };
+  const d = customDimensions(o);
+  const c = Number(o.clearance) || 0;
+  const light = isLightBox(o, shapes);
+  const floorZ = d.wallTop - d.maxDepth;
+  const out = [];
+  for (const s of shapes) {
+    if (!['hdd', 'camera', 'lens'].includes(s.type)) continue;
+    const depth = Math.max(0.2, Math.min(Number(s.depth) || 0, d.maxDepth));
+    const z0 = d.wallTop - depth; // fondo del hueco
+    let parts = [];
+    if (s.type === 'hdd') {
+      const f = hddFootprint(s);
+      const { r, t } = hddDims(s);
+      // las esquinas redondeadas se notan en todas las aristas: como mucho, medio grosor
+      parts = [{ kind: 'box', x: 0, y: 0, z: z0 + f.z / 2, sx: f.x, sy: f.y, sz: f.z, r: Math.max(0, Math.min(r, t / 2 - 0.05, 6)) }];
+    } else if (s.type === 'camera') {
+      parts = cameraGhostParts(s).map((p) => ({ ...p, z: p.z + z0 }));
+    } else if (s.orient === 'horizontal') {
+      // tumbado: tramos a lo largo de x, apoyado en el fondo de la cuna (o sobre las sillas)
+      const secs = lensSections(s).filter((x) => x.d > 0 && x.len > 0);
+      if (!secs.length) continue;
+      const Rmax = Math.max(...secs.map((x) => x.d)) / 2 + c;
+      const axisZ = (light && usesSaddles(s) ? floorZ + LIGHT_GAP + Rmax : z0 + Rmax) - c;
+      let x = -secs.reduce((a, x) => a + x.len, 0) / 2;
+      for (const sec of secs) {
+        parts.push({ kind: 'cyl', axis: 'x', x: x + sec.len / 2, y: 0, z: axisZ, d: sec.d, len: sec.len });
+        x += sec.len;
+      }
+    } else {
+      // de pie: tramos uno encima de otro desde el fondo del hueco
+      let z = z0;
+      const secs = lensSections(s);
+      for (const sec of s.orient === 'vertical-front' ? secs.reverse() : secs) {
+        if (sec.d > 0 && sec.len > 0) parts.push({ kind: 'cyl', axis: 'z', x: 0, y: 0, z: z + sec.len / 2, d: sec.d, len: sec.len });
+        z += sec.len;
+      }
+    }
+    if (!parts.length) continue;
+    out.push({ id: s.id, name: s.name ?? '', type: s.type, cx: s.x + BIN_CLEARANCE, cy: s.y + BIN_CLEARANCE, rot: s.rot || 0, parts });
+  }
+  return out;
 }
 
 // ---------- geometría ----------

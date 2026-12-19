@@ -1,5 +1,6 @@
 // Pestaña "Cajas": formulario, resumen y descargas de una caja paramétrica.
 
+import { isUnitField, unitToField, fieldToUnit, snapUnitFields } from './height-field.js';
 import { DEFAULT_BIN, binDimensions } from './core/bin.js';
 import { DENSITY, HEIGHT_UNIT, LIP_HEIGHT } from './core/spec.js';
 import { toSTL, to3MF, normalizePositions } from './core/export.js';
@@ -20,6 +21,7 @@ export function initBins({ state, viewer, worker, save, isActive, fmt, download 
   state.bin = { ...DEFAULT_BIN, ...state.bin };
   const $ = (sel) => document.querySelector(sel);
   const form = $('#bin-controls');
+  snapUnitFields(form);
   let requestId = 0;
   let timer = null;
   let last = null;
@@ -30,7 +32,7 @@ export function initBins({ state, viewer, worker, save, isActive, fmt, download 
       const v = state.bin[el.dataset.bin];
       if (el.type === 'radio') el.checked = v === el.value;
       else if (el.type === 'checkbox') el.checked = !!v;
-      else el.value = v;
+      else el.value = isUnitField(el) ? unitToField(el, v) : v;
     }
     $('#bin-material').value = state.material;
     sync();
@@ -58,7 +60,11 @@ export function initBins({ state, viewer, worker, save, isActive, fmt, download 
     if (!key) return;
     if (el.type === 'radio') { if (el.checked) state.bin[key] = el.value; }
     else if (el.type === 'checkbox') state.bin[key] = el.checked;
-    else {
+    else if (isUnitField(el)) {
+      const u = fieldToUnit(el);
+      if (u === null) return;
+      state.bin[key] = u;
+    } else {
       const v = parseFloat(el.value);
       if (!Number.isFinite(v)) return;
       const min = parseFloat(el.min), max = parseFloat(el.max);
@@ -135,7 +141,7 @@ export function initBins({ state, viewer, worker, save, isActive, fmt, download 
     $('#bin-summary').innerHTML = `
       <div class="kpis">
         <div><b>${o.cellsX} × ${o.cellsY}</b><span>celdas</span></div>
-        <div><b>${o.heightUnits} u</b><span>${fmt(o.heightUnits * HEIGHT_UNIT)} mm</span></div>
+        <div><b>${fmt(o.heightUnits * HEIGHT_UNIT)} mm</b><span>de alto (sin labio)</span></div>
         <div><b>${fmt(grams(g.volume), 0)} g</b><span>${state.material} aprox.</span></div>
       </div>
       <dl class="facts">

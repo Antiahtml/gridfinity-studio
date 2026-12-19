@@ -7,6 +7,7 @@ import {
   defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds,
 } from './core/photo.js';
 import { lensPlan, cameraPlan, cameraIcon, lensIcon } from './photo-plans.js';
+import { hddIcon } from './hdd-dialog.js';
 
 const GEAR_KEY = 'gridfinity-studio:gear:v1';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,11 +46,12 @@ const ORIENT_CHOICES = {
 /**
  * @param {object} ctx
  * @param {(v:number, d?:number)=>string} ctx.fmt
- * @param {(mode:'free'|'photo')=>void} ctx.onChoose
+ * @param {(mode:'free'|'photo'|'hdd')=>void} ctx.onChoose
+ * @param {()=>void} [ctx.onHdd]  abrir el catálogo de discos duros
  * @param {(shape:object)=>void} ctx.onAdd     añadir una forma nueva a la caja
  * @param {(id:string, shape:object)=>void} ctx.onUpdate  cambiar las medidas de una que ya está
  */
-export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate }) {
+export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
   const dialog = document.querySelector('#photo-dialog');
   const body = dialog.querySelector('.dialog-body');
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
@@ -77,11 +79,17 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate }) {
           <b>Fotografía</b>
           <span>Cámaras y objetivos. Eliges el tipo, metes las medidas en un plano acotado y el hueco se crea solo.</span>
         </button>
+        <button type="button" class="choice" data-choose="hdd">
+          ${hddIcon('edge')}
+          <b>Discos externos</b>
+          <span>Discos duros (HDD) y SSD. Busca el tuyo en el catálogo (WD, Seagate, Samsung, SanDisk…) o mídelo, elige cómo se guarda y cuántos.</span>
+        </button>
       </div>`);
     for (const b of body.querySelectorAll('[data-choose]')) {
       b.addEventListener('click', () => {
         onChoose(b.dataset.choose);
         if (b.dataset.choose === 'photo') catalog();
+        else if (b.dataset.choose === 'hdd' && onHdd) onHdd();
         else dialog.close();
       });
     }

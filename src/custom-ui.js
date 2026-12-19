@@ -1,17 +1,24 @@
 // Pestaña "Cajas a medida": editor 2D + propiedades + descargas.
 
+import { isUnitField, unitToField, fieldToUnit, snapUnitFields } from './height-field.js';
 import { ShapeEditor, TOOL_HINTS } from './editor.js';
 import {
   DEFAULT_CUSTOM, SHAPE_TYPES, exampleShapes, newShapeId, customDimensions,
   validateShapes, fitToShapes, shapeSize, placeNewShape, printedVolume, overlapsOthers, resizePolygon, sanitizeDesign, designFile, SIDES,
-  isLightBox,
+  isLightBox, MODES, presetGhosts, holeMeasures,
 } from './core/custom.js';
 import { DENSITY, HEIGHT_UNIT, LIP_HEIGHT } from './core/spec.js';
 import { toSTL, to3MF, normalizePositions } from './core/export.js';
 import { defaultPhotoDepth, photoSummary, usesSaddles, defaultSaddles, stopEnds } from './core/photo.js';
 import { initPhotoDialog } from './photo-dialog.js';
+import { defaultHddDepth, hddSummary, hddAutoDepth, hddIsAuto, hddFootprint } from './core/hdd.js';
+import { initHddDialog } from './hdd-dialog.js';
 
 const isPhoto = (s) => s?.type === 'camera' || s?.type === 'lens';
+const isHdd = (s) => s?.type === 'hdd';
+/** Piezas con medidas propias (cámaras, objetivos y discos): se recolocan y la caja crece sola. */
+const isPreset = (s) => isPhoto(s) || isHdd(s);
+const presetDepth = (s) => (isHdd(s) ? defaultHddDepth(s) : defaultPhotoDepth(s));
 
 export function initCustom({ state, viewer, worker, save, isActive, fmt, download }) {
   const $ = (sel) => document.querySelector(sel);
@@ -19,12 +26,13 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     opts: { ...DEFAULT_CUSTOM, ...state.custom?.opts },
     shapes: Array.isArray(state.custom?.shapes) ? state.custom.shapes : exampleShapes(),
     name: state.custom?.name ?? '',
-    mode: state.custom?.mode === 'photo' ? 'photo' : 'free',
+    mode: MODES.includes(state.custom?.mode) ? state.custom.mode : 'free',
     // ya se ha respondido «¿para qué es esta caja?»
     chosen: state.custom?.chosen === true,
   };
   const C = state.custom;
   const form = $('#custom-controls');
+  snapUnitFields(form);
   let requestId = 0;
   let timer = null;
   let last = null;
@@ -87,7 +95,36 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       renderList();
       renderProps();
     },
+    onSelection: () => updateArrangeCount(),
   });
+
+  // ---------- alinear, repartir e imán ----------
+  function updateArrangeCount() {
+    const n = editor.selection.size;
+    $('#ed-arrange-count').textContent = n > 1 ? `${n} elegidos` : n === 1 ? '1 elegido · alinea con la caja' : 'Sin elegir: se ordenan todos';
+  }
+  $('#ed-magnet').addEventListener('click', (e) => {
+    editor.magnet = !editor.magnet;
+    e.currentTarget.setAttribute('aria-pressed', String(editor.magnet));
+  });
+  const alignTo = () => {
+    // con una sola forma, «entre sí» no hace nada: se alinea con la caja
+    const v = document.querySelector('[name="align-to"]:checked')?.value ?? 'each';
+    return editor.targets().length < 2 ? 'box' : v;
+  };
+  for (const b of document.querySelectorAll('[data-align]')) {
+    b.addEventListener('click', () => editor.arrange('align', { mode: b.dataset.align, to: alignTo() }));
+  }
+  for (const b of document.querySelectorAll('[data-dist]')) {
+    b.addEventListener('click', () => {
+      const mode = b.dataset.mode;
+      // la separación entre contornos es la pared más la holgura de los dos huecos
+      const wall = Math.max(0, parseFloat($('#ed-gap').value) || 0);
+      const n = editor.arrange('distribute', { axis: b.dataset.dist, mode, gap: wall + 2 * (C.opts.clearance || 0) });
+      if (mode !== 'equal' || editor.targets().length >= 3) return;
+      if (!n) $('#editor-hint').textContent = 'Para repartir con la misma separación hacen falta al menos 3 huecos (o usa «por toda la caja» o «pared»).';
+    });
+  }
 
   const setTool = (tool) => editor.setTool(tool);
   function onTool(tool) {
@@ -102,7 +139,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const tool = TOOL_KEYS[e.key.toLowerCase()];
     if (dialog.isOpen()) return;
-    if (tool && (C.mode !== 'photo' || tool === 'select' || tool === 'finger')) setTool(tool);
+    if (tool && (C.mode === 'free' || tool === 'select' || tool === 'finger')) setTool(tool);
   });
 
   // ---------- formulario de la caja ----------
@@ -110,7 +147,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     for (const el of form.querySelectorAll('[data-copt]')) {
       const v = C.opts[el.dataset.copt];
       if (el.type === 'checkbox') el.checked = !!v;
-      else el.value = v;
+      else el.value = isUnitField(el) ? unitToField(el, v) : v;
     }
     $('#custom-name').value = C.name;
     for (const el of form.querySelectorAll('[data-cmode]')) el.checked = el.value === C.mode;
@@ -127,6 +164,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       `${fmt(d.width)} × ${fmt(d.depth)} mm por fuera · huecos de hasta ${fmt(d.maxDepth)} mm de hondo` +
       (C.opts.lip && !isLightBox(C.opts, C.shapes) ? ` · ${fmt(LIP_HEIGHT)} mm de labio encima` : '');
     document.body.dataset.cmagnets = String(!!C.opts.magnets);
+    editor.setClearance(C.opts.clearance);
     // sillas: la opción de caja vacía solo aparece si hay algún objetivo sobre sillas
     const light = isLightBox(C.opts, C.shapes);
     document.body.dataset.csaddles = String(C.shapes.some(usesSaddles));
@@ -149,7 +187,11 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const key = el.dataset.copt;
     if (!key) return;
     if (el.type === 'checkbox') C.opts[key] = el.checked;
-    else {
+    else if (isUnitField(el)) {
+      const u = fieldToUnit(el);
+      if (u === null) return;
+      C.opts[key] = u;
+    } else {
       const v = parseFloat(el.value);
       if (!Number.isFinite(v)) return;
       const integer = el.step === '1';
@@ -197,9 +239,9 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   }
   $('#custom-fit').addEventListener('click', applyFit);
 
-  /** En modo fotografía la caja crece sola si una cámara u objetivo no cabe. */
+  /** En modo fotografía o discos la caja crece sola si una pieza no cabe. */
   function growIfNeeded() {
-    if (C.mode !== 'photo') return;
+    if (C.mode === 'free') return;
     const d = customDimensions(C.opts);
     const tooBig = C.shapes.some((s) => (s.depth > d.maxDepth + 1e-6) || validateShapes([s], C.opts).some((w) => w.text.includes('se sale')));
     if (tooBig) applyFit();
@@ -208,7 +250,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   /** Si una cámara u objetivo ha crecido y pisa a otro, se recoloca; luego la caja crece si hace falta. */
   function makeRoom(id) {
     const s = C.shapes.find((x) => x.id === id);
-    if (s && C.mode === 'photo' && overlapsOthers(s, C.shapes, C.opts)) {
+    if (s && C.mode !== 'free' && overlapsOthers(s, C.shapes, C.opts)) {
       const others = C.shapes.filter((x) => x.id !== id);
       editor.update(id, placeNewShape(others, s, C.opts));
     }
@@ -216,11 +258,11 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   }
 
   function setMode(mode) {
-    C.mode = mode === 'photo' ? 'photo' : 'free';
+    C.mode = MODES.includes(mode) ? mode : 'free';
     C.chosen = true;
     document.body.dataset.cmode = C.mode;
-    if (C.mode === 'photo') {
-      // el equipo fotográfico agradece algo más de holgura
+    if (C.mode !== 'free') {
+      // el equipo fotográfico y los discos agradecen algo más de holgura
       if (C.opts.clearance === DEFAULT_CUSTOM.clearance) C.opts.clearance = 1;
       // las formas de ejemplo (destornillador…) no pintan nada aquí
       if (JSON.stringify(C.shapes) === JSON.stringify(exampleShapes())) {
@@ -240,7 +282,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
 
   /** Añade una cámara u objetivo (ya medido) donde la caja salga más pequeña. */
   function addPhoto(shape) {
-    const s = { ...shape, depth: shape.depth ?? defaultPhotoDepth(shape) };
+    const s = { ...shape, depth: hddIsAuto(shape) ? hddAutoDepth(shape, customDimensions(C.opts).maxDepth) : shape.depth ?? presetDepth(shape) };
     editor.add({ ...s, ...placeNewShape(C.shapes, s, C.opts) });
     growIfNeeded();
   }
@@ -248,7 +290,30 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   const dialog = initPhotoDialog({
     fmt,
     onChoose: (mode) => setMode(mode),
+    onHdd: () => hddDialog.catalog(),
     onAdd: (shape) => addPhoto(shape),
+    onUpdate: (id, shape) => {
+      editor.update(id, shape);
+      makeRoom(id);
+      renderProps();
+    },
+  });
+  // discos semitransparentes en la vista 3D
+  $('#show-ghosts').addEventListener('change', (e) => viewer.setGhostsVisible(e.target.checked));
+  // cotas en la vista 3D (se recuerda si estaban puestas)
+  const dimsBox = $('#show-dims');
+  dimsBox.checked = localStorage.getItem('gf-show-dims') === '1';
+  viewer.setDimsVisible(dimsBox.checked);
+  dimsBox.addEventListener('change', () => {
+    localStorage.setItem('gf-show-dims', dimsBox.checked ? '1' : '0');
+    viewer.setDimsVisible(dimsBox.checked);
+  });
+
+  const hddDialog = initHddDialog({
+    dialog: document.querySelector('#photo-dialog'),
+    fmt,
+    maxDepth: () => customDimensions(C.opts).maxDepth,
+    onAdd: (shapes) => { for (const s of shapes) addPhoto(s); },
     onUpdate: (id, shape) => {
       editor.update(id, shape);
       makeRoom(id);
@@ -257,9 +322,15 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   });
   $('#photo-add').addEventListener('click', () => dialog.catalog());
   $('#photo-add-top').addEventListener('click', () => dialog.catalog());
+  $('#hdd-add').addEventListener('click', () => hddDialog.catalog());
+  $('#hdd-add-top').addEventListener('click', () => hddDialog.catalog());
   $('#shape-edit-plan').addEventListener('click', () => {
     const s = C.shapes.find((x) => x.id === selected);
     if (isPhoto(s)) dialog.plan(structuredClone(s), { editId: s.id });
+  });
+  $('#shape-edit-hdd').addEventListener('click', () => {
+    const s = C.shapes.find((x) => x.id === selected);
+    if (isHdd(s)) hddDialog.setup(structuredClone(s), { editId: s.id });
   });
   $('#design-new').addEventListener('click', () => {
     if (C.shapes.length && !window.confirm('Se vaciará el diseño actual. Si quieres conservarlo, pulsa «Guardar» antes. ¿Empezar una caja nueva?')) return;
@@ -306,6 +377,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const values = { ...s, name: s.name ?? '', w: s.type === 'polygon' ? size.w : s.w, h: s.type === 'polygon' ? size.h : s.h, r: s.r ?? 0, rot: s.rot ?? 0 };
     for (const el of propsBox.querySelectorAll('[data-prop]')) {
       if (el.type === 'radio') { el.checked = el.value === (s[el.dataset.prop] ?? (el.dataset.prop === 'support' ? 'cradle' : undefined)); continue; }
+      if (el.dataset.prop === 'autoDepth') { el.checked = hddIsAuto(s); continue; }
       if (document.activeElement === el) continue; // no pisar lo que se está escribiendo
       const v = values[el.dataset.prop];
       el.value = typeof v === 'number' ? Math.round(v * 100) / 100 : v ?? '';
@@ -313,6 +385,10 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const w = validateShapes([s], C.opts);
     $('#shape-warn').textContent = w.map((x) => x.text).join(' ');
     if (isPhoto(s)) $('#photo-summary').textContent = photoSummary(s, fmt);
+    if (isHdd(s)) {
+      const out = Math.round((hddFootprint(s).z - s.depth) * 10) / 10;
+      $('#hdd-summary').textContent = `${hddSummary(s, fmt)} · ${out > 0 ? `sobresale ${fmt(out)} mm` : 'queda entero dentro'}`;
+    }
     $('#shape-support').hidden = !(s.type === 'lens' && s.orient === 'horizontal');
     $('#shape-stops').hidden = !usesSaddles(s);
     for (const cb of propsBox.querySelectorAll('[data-stop]')) cb.checked = stopEnds(s)[cb.dataset.stop];
@@ -329,6 +405,11 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     }
     if (!key || !s) return;
     if (key === 'name') { editor.update(s.id, { name: el.value.slice(0, 40) }, false); commitSoon(); return; }
+    if (key === 'autoDepth') {
+      // automática: se recalcula sola con la altura de la caja (en schedule)
+      editor.update(s.id, { autoDepth: el.checked });
+      return;
+    }
     if (key === 'support') {
       // el mismo objetivo, sujeto de otra forma: no cambian sus medidas
       const patch = el.value === 'saddles'
@@ -341,7 +422,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     if (key === 'orient') {
       const next = { ...s, orient: el.value };
       // si la profundidad era la recomendada, se recalcula para la nueva postura
-      const depth = s.depth === defaultPhotoDepth(s) ? defaultPhotoDepth(next) : s.depth;
+      const depth = s.depth === presetDepth(s) ? presetDepth(next) : s.depth;
       editor.update(s.id, { orient: el.value, depth });
       makeRoom(s.id);
       return;
@@ -356,6 +437,8 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     } else {
       const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1 }[key];
       patch = { [key]: min !== undefined ? Math.max(min, v) : v };
+      // escribir la profundidad de un disco a mano quita la automática
+      if (key === 'depth' && s.type === 'hdd') patch.autoDepth = false;
     }
     editor.update(s.id, patch, false);
     commitSoon();
@@ -363,7 +446,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
 
   // al terminar de escribir una medida, la caja crece si hace falta
   propsBox.addEventListener('change', (e) => {
-    if (e.target.type === 'number' && isPhoto(C.shapes.find((x) => x.id === selected))) makeRoom(selected);
+    if (e.target.type === 'number' && isPreset(C.shapes.find((x) => x.id === selected))) makeRoom(selected);
   });
 
   $('#shape-dup').addEventListener('click', () => {
@@ -372,15 +455,10 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const { id, ...rest } = s;
     editor.add({ ...structuredClone(rest), name: `${s.name || SHAPE_TYPES[s.type]} (copia)`, x: s.x + 5, y: s.y - 5 });
   });
+  // borra todas las formas elegidas en el editor
   $('#shape-del').addEventListener('click', () => {
     if (!selected) return;
-    C.shapes = C.shapes.filter((x) => x.id !== selected);
-    selected = null;
-    editor.setShapes(C.shapes);
-    renderList();
-    renderProps();
-    schedule();
-    commit();
+    editor.removeSelected();
   });
 
   // ---------- lista de formas ----------
@@ -395,7 +473,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       const li = document.createElement('li');
       li.className = s.id === selected ? 'is-selected' : '';
       const size = shapeSize(s);
-      const dims = isPhoto(s) ? photoSummary(s, fmt)
+      const dims = isPhoto(s) ? photoSummary(s, fmt) : isHdd(s) ? hddSummary(s, fmt)
         : `${s.type === 'circle' || s.type === 'finger' ? `Ø ${fmt(s.d)}` : `${fmt(size.w)} × ${fmt(size.h)}`} mm`;
       li.innerHTML = `<button type="button"><b></b><small>${SHAPE_TYPES[s.type]} · ${dims} · ${fmt(s.depth)} mm de hondo</small></button>`;
       li.querySelector('b').textContent = s.name || SHAPE_TYPES[s.type];
@@ -405,7 +483,30 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   }
 
   // ---------- generación ----------
+  /**
+   * Discos con profundidad automática: el hueco aprovecha la altura de la caja
+   * sin pasar de lo que deja sobresalir el disco para cogerlo. Se recalcula al
+   * cambiar la caja o el disco.
+   */
+  function applyAutoDepths() {
+    const max = customDimensions(C.opts).maxDepth;
+    let changed = false;
+    const next = C.shapes.map((s) => {
+      if (!hddIsAuto(s)) return s;
+      const depth = hddAutoDepth(s, max);
+      if (depth === s.depth) return s;
+      changed = true;
+      return { ...s, depth };
+    });
+    if (!changed) return;
+    C.shapes = next;
+    editor.setShapes(C.shapes);
+    renderList();
+    renderProps();
+  }
+
   function schedule() {
+    applyAutoDepths();
     syncHints();
     save();
     clearTimeout(timer);
@@ -439,7 +540,31 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       geometry: last.geometries[0],
       key: `custom:${last.opts.cellsX}x${last.opts.cellsY}x${last.opts.heightUnits}`,
       box: { x0: 0.25, y0: 0.25, x1: 0.25 + d.width, y1: 0.25 + d.depth, z: d.height },
+      ghosts: presetGhosts(C.shapes, last.opts),
+      dims: dimsFor(last, C.shapes),
     });
+  }
+
+  /** Cotas para la vista 3D: la caja por fuera y cada hueco. */
+  function dimsFor(res, shapes) {
+    const d = res.dims;
+    const o = res.opts;
+    const light = isLightBox(o, shapes);
+    const top = light ? Math.min(o.rimUnits, o.heightUnits) * HEIGHT_UNIT : d.wallTop;
+    const lip = o.lip && !light ? LIP_HEIGHT : 0;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    return {
+      box: { x0: 0.25, y0: 0.25, x1: 0.25 + d.width, y1: 0.25 + d.depth, z: d.height },
+      text: {
+        w: `<b>${fmt(d.width)} mm</b><small>ancho · ${o.cellsX} celdas</small>`,
+        d: `<b>${fmt(d.depth)} mm</b><small>fondo · ${o.cellsY} celdas</small>`,
+        h: `<b>${fmt(d.height, 1)} mm</b><small>alto${lip ? ` · ${fmt(top)} + ${fmt(lip)} de labio` : ''}</small>`,
+      },
+      holes: holeMeasures(shapes, o).map((m) => ({
+        x: m.cx, y: m.cy, z: d.wallTop + 1,
+        html: `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>hueco ${m.round ? `Ø ${fmt(m.w)}` : `${fmt(m.w)} × ${fmt(m.h)}`} mm · ${fmt(m.depth)} mm de hondo</span>${m.out > 0 ? `<span>sobresale ${fmt(m.out)} mm</span>` : ''}`,
+      })),
+    };
   }
 
   function wallsText(open) {
@@ -466,7 +591,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
           ? `<dt>Exterior</dt><dd>${fmt(d.width)} × ${fmt(d.depth)} × ${fmt(geometries[0].maxZ ?? d.height, 1)} mm</dd>
         <dt>Tipo</dt><dd>vacía, sillas y borde de ${fmt(Math.min(o.rimUnits, o.heightUnits) * HEIGHT_UNIT)} mm</dd>`
           : `<dt>Exterior</dt><dd>${fmt(d.width)} × ${fmt(d.depth)} × ${fmt(d.height, 2)} mm</dd>
-        <dt>Altura</dt><dd>${o.heightUnits} u (${fmt(o.heightUnits * HEIGHT_UNIT)} mm)${o.lip ? ' + labio' : ''}</dd>
+        <dt>Altura</dt><dd>${fmt(o.heightUnits * HEIGHT_UNIT)} mm${o.lip ? ' + labio' : ''}</dd>
         <dt>Hondo máx.</dt><dd>${fmt(d.maxDepth)} mm</dd>`}
         <dt>Holgura</dt><dd>${fmt(o.clearance, 2)} mm por lado</dd>
         <dt>Paredes</dt><dd>${wallsText(d.open)}</dd>
@@ -558,6 +683,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   writeForm();
   editor.setDims(customDimensions(C.opts));
   editor.setShapes(C.shapes);
+  updateArrangeCount();
   setTool('select');
   renderList();
   renderProps();

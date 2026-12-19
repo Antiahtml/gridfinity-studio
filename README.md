@@ -17,7 +17,7 @@ Generador web de piezas [Gridfinity](https://gridfinity.xyz) que funciona entero
 - Peso estimado en PLA, PETG o ABS.
 
 **Cajas (bins)**
-- Tamaño en celdas y altura en unidades de 7 mm, con base Gridfinity estándar (41,5 mm por celda, 0,25 mm de holgura).
+- Tamaño en celdas y altura en mm (en pasos de 7 mm, como manda Gridfinity; si escribes otra medida se ajusta a la más cercana), con base Gridfinity estándar (41,5 mm por celda, 0,25 mm de holgura).
 - Labio apilable opcional: otra caja encaja encima.
 - Separadores a lo ancho y a lo largo, con el tamaño de cada compartimento calculado.
 - Rampa curva delantera para sacar piezas pequeñas y pestaña para etiqueta (entera, izquierda, centro o derecha).
@@ -33,18 +33,28 @@ Generador web de piezas [Gridfinity](https://gridfinity.xyz) que funciona entero
 - Paredes opcionales por lado: sin pared, los huecos llegan al borde y el objeto puede sobresalir de la caja (y cortan también el labio de ese lado).
 - «Ajustar la caja a los huecos» elige el tamaño mínimo en celdas y centra las formas.
 - Avisa si un hueco se sale de la caja o pide más profundidad de la que cabe.
+- **Imán y medidas, como en Illustrator**: al arrastrar, el hueco se pega a los bordes y al centro de los demás y de la caja (líneas magenta) y a la misma separación que ya hay entre otros dos (distancia en verde). Con Alt pulsado se mueve libre; el botón «Imán» lo apaga. Al elegir un hueco se ven las distancias hasta el vecino más cercano en cada dirección y hasta el borde de la caja, con la **pared** de plástico que queda (descontada la holgura).
+- **Elegir varios**: Mayús + clic, un recuadro arrastrando en vacío o ⌘/Ctrl A. Se mueven juntos y Supr los borra todos.
+- **Alinear y repartir**: izquierda, centro, derecha, arriba, medio y abajo, con el resto de huecos o con la caja; repartir con la misma separación, por toda la caja o dejando una pared fija entre huecos (p. ej. 3 mm). Sin nada elegido se ordenan todos. Los huecos de una misma fila o columna se mueven juntos, para que nunca se monten unos encima de otros.
 - Deshacer y rehacer (Ctrl/⌘ Z); atajos V, R, C, P, L y D para las herramientas.
 - Guarda el diseño en un archivo `.gridfinity.json` para abrirlo más tarde, y descarga STL o 3MF.
-- Al empezar, pregunta para qué es la caja: **libre** (dibujas los huecos) o **fotografía**.
+- Al empezar, pregunta para qué es la caja: **libre** (dibujas los huecos), **fotografía** o **discos externos** (HDD y SSD).
 - **Fotografía**: catálogo de tipos de cámara (réflex, sin espejo, telemétrica, analógica de carrete, compacta, de acción y una **personalizada** que empieza por una caja) y de objetivo (fijo, pancake, zoom, tele). Cada uno abre un **plano acotado** que se redibuja a escala mientras metes las medidas:
   - El plano es un editor visual: herramientas a la izquierda, el plano en el centro y las propiedades a la derecha. **Pulsa cualquier número** para escribir la medida (Intro aplica, Tab pasa a la siguiente) o **arrastra los puntos naranjas** para estirar cada pieza (con Mayús, de 0,1 en 0,1 mm). Deshacer y rehacer con Ctrl/⌘ Z.
   - Cámara: vista frontal y desde arriba con cotas A–J (cuerpo, empuñadura, visor, montura y objetivo montado); botones para poner o quitar empuñadura, joroba del visor y objetivo montado.
   - **Añadidos** de cámara: correa (anilla y tira de tela, a un lado o a los dos), zapata, disparador, diales y cualquier otro saliente. Se añaden desde la barra, se pulsan en el plano para elegirlos, se **arrastran** para moverlos (la correa, arriba y abajo en la vista frontal), se estiran con sus puntos. La posición de diales, zapata, disparador y salientes se mide **desde un lateral del cuerpo hasta su borde** (o desde el centro, para la zapata sobre el visor), y se quedan pegados a ese lateral aunque cambies el ancho de la cámara y aparecen como capas en el panel (Supr los borra). Solo hacen hueco si caen dentro de su profundidad: de pie, las correas bajas; tumbada boca arriba, los diales, la zapata y las correas. Izquierda y derecha son siempre las de la cámara **vista de frente** (la empuñadura a la izquierda): igual en las dos vistas del plano y en la caja, de pie o tumbada.
   - Objetivo: tramo a tramo, de la montura al frontal, cada diámetro con su largo; herramientas para partir un tramo en dos (S), borrarlo (E) o añadir otro al frontal. Cambiar el total estira todos los tramos a la vez.
   - Se guarda de pie, bocabajo (objetivos) o tumbada. Un objetivo de pie lleva un hueco escalonado que sigue sus diámetros (sin voladizos); tumbado, una cuna redonda con el perfil de cada tramo.
-  - Un objetivo tumbado puede ir en **cuna completa** (hueco macizo, robusta y apilable) o **sobre sillas**: unas paredes transversales con la muesca del tramo que tocan, más dos topes redondeados en los extremos para que no se deslice (cada tope se puede quitar por separado, desde el plano —con la goma o sus casillas— o desde el panel del objetivo). Las sillas se arrastran a lo largo del objetivo en el plano y se puede cambiar su grosor, añadir más o borrarlas. Si en la caja solo hay objetivos sobre sillas, la caja sale **vacía**: suelo, sillas, topes y un borde bajo (2 u por defecto, sin labio), con el objetivo a 3 mm del suelo. Gasta menos de la mitad de filamento; a cambio, el objetivo sobresale y la caja no se apila.
+  - Un objetivo tumbado puede ir en **cuna completa** (hueco macizo, robusta y apilable) o **sobre sillas**: unas paredes transversales con la muesca del tramo que tocan, más dos topes redondeados en los extremos para que no se deslice (cada tope se puede quitar por separado, desde el plano —con la goma o sus casillas— o desde el panel del objetivo). Las sillas se arrastran a lo largo del objetivo en el plano y se puede cambiar su grosor, añadir más o borrarlas. Si en la caja solo hay objetivos sobre sillas, la caja sale **vacía**: suelo, sillas, topes y un borde bajo (14 mm por defecto, sin labio), con el objetivo a 3 mm del suelo. Gasta menos de la mitad de filamento; a cambio, el objetivo sobresale y la caja no se apila.
+  - En la vista 3D las cámaras y los objetivos se ven **semitransparentes dentro de la caja** (casilla «Ver cámaras y objetivos»): el cuerpo, el visor, la empuñadura, el objetivo montado y los diales de cada cámara, y cada tramo de los objetivos, de pie o tumbados en su cuna o sobre las sillas.
   - **Tu equipo**: lo que mides se guarda en el navegador para reutilizarlo en otras cajas.
   - Cada pieza se coloca donde la caja sale más pequeña y la caja crece sola, también en altura.
+- **Discos externos (HDD y SSD)**: catálogo de 207 variantes de discos duros y 165 SSD externos de 2005 a 2026 (WD, Seagate, Toshiba, LaCie, Samsung, SanDisk, Crucial, Lexar…), con buscador por marca, modelo o capacidad y filtros de HDD o SSD, portátil o de sobremesa y marca. Cada disco muestra su foto (o el dibujo si no hay imagen directa o no carga) y enlaces a la ficha técnica y a la página de la foto. Si el tuyo no está, se mide (largo, ancho y grosor).
+  - Tres formas de guardarlo: **tumbado** (entero dentro, con huecos para el dedo a los lados), **de canto** (sobre el lado largo, en fila como libros, sobresaliendo para cogerlo) o **de pie** (sobre el lado corto, para los de sobremesa).
+  - Casilla **«Medidas»** en la vista 3D (en los tres modos: libre, fotografía y discos): cotas de ancho, fondo y alto de la caja por fuera, y en cada hueco su tamaño real en el plástico (con la holgura), su hondo y, en los discos, cuánto sobresalen.
+  - En la vista 3D los discos se ven **semitransparentes dentro de la caja**, apoyados en el fondo de su hueco, para ver cómo quedan y cuánto sobresalen (casilla «Ver discos»).
+  - Eliges cuántos discos iguales van en la caja: se colocan en fila con pared entre ellos y la caja crece sola, también en altura.
+  - Cada disco enlaza con la ficha del fabricante. El catálogo sale de `data/catalogo_hdd_externos_2005_2026.md` y `data/catalogo_ssd_externos_2005_2026.md`; tras cambiarlo, `node scripts/build-hdd-catalog.mjs` regenera `src/core/hdd-catalog.js`.
 - El peso se estima como lo imprime el laminador (paredes y 15 % de relleno), no como un bloque macizo.
 
 **Próximamente**
@@ -69,6 +79,9 @@ npm run build    # versión estática en dist/
 | `src/core/bin.js` | Geometría de las cajas |
 | `src/core/custom.js` | Cajas a medida: formas, huecos y archivo de diseño |
 | `src/core/photo.js` | Cámaras y objetivos: tipos, medidas y huellas |
+| `src/core/hdd.js` | Discos externos (HDD y SSD): huella, profundidad y buscador |
+| `src/core/hdd-catalog.js` | Catálogo de discos (generado) |
+| `src/hdd-dialog.js` | Asistente de discos: catálogo y ficha |
 | `src/photo-plans.js` | Planos acotados en SVG |
 | `src/photo-dialog.js` | Asistente: para qué es la caja, catálogo, plano y «Tu equipo» |
 | `src/core/groups.js` | Agrupa las piezas iguales (también giradas) |
@@ -76,6 +89,7 @@ npm run build    # versión estática en dist/
 | `src/core/export.js` | Exportación a STL y 3MF |
 | `src/bins-ui.js` | Pestaña de cajas |
 | `src/editor.js` | Editor 2D de huecos (SVG) |
+| `src/core/arrange.js` | Imán, distancias, alinear y repartir |
 | `src/custom-ui.js` | Pestaña de cajas a medida |
 | `src/worker.js` | Genera la geometría en un Web Worker |
 | `src/viewer.js` | Visor 3D con Three.js |

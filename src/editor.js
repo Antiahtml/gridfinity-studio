@@ -1,14 +1,18 @@
 // Editor 2D (vista desde arriba) de los huecos de una caja a medida.
 // SVG en milímetros. En pantalla, Y crece hacia arriba (hacia el fondo de la caja).
 
-import { shapeOutline, shapeParts, polygonFromPoints, SHAPE_TYPES } from './core/custom.js';
+import { shapeOutline, shapeParts, shapeBounds, polygonFromPoints, SHAPE_TYPES } from './core/custom.js';
+import { snapMove, measureGaps, unionBounds, moveBounds, align, distribute } from './core/arrange.js';
 import { ORIENTATIONS } from './core/photo.js';
+import { HDD_ORIENTATIONS } from './core/hdd.js';
 import { PITCH, BIN_CLEARANCE, BIN_CORNER_RADIUS } from './core/spec.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SNAP = 0.5;
 const snap = (v) => Math.round(v / SNAP) * SNAP;
 const r2 = (v) => Math.round(v * 100) / 100;
+const MAGNET_PX = 7; // a cuántos píxeles de pantalla atrae el imán
+const fmtMM = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
@@ -33,7 +37,7 @@ function simplify(pts, tol) {
 }
 
 export const TOOL_HINTS = {
-  select: 'Arrastra una forma para moverla; usa el punto naranja para cambiar su tamaño. Supr borra, las flechas la mueven 0,5 mm (con Mayús, 5 mm).',
+  select: 'Arrastra para mover (el imán la pega a bordes y centros; con Alt se mueve libre). Mayús + clic o un recuadro para elegir varias; ⌘/Ctrl A, todas. Flechas: 0,5 mm (con Mayús, 5 mm).',
   rect: 'Arrastra para dibujar un rectángulo. Luego ajusta sus medidas exactas en el panel.',
   circle: 'Arrastra desde el centro hacia fuera para dibujar un círculo.',
   polygon: 'Haz clic para añadir puntos. Cierra la forma haciendo clic en el primer punto, con doble clic o con Intro. Esc cancela.',
@@ -49,7 +53,11 @@ export class ShapeEditor {
   constructor(container, hooks) {
     this.hooks = hooks;
     this.shapes = [];
-    this.selected = null;
+    this.selected = null; // la forma principal (la que muestra el panel)
+    this.selection = new Set(); // todas las elegidas
+    this.magnet = true;
+    this.clearance = 0;
+    this.guides = null; // guías del imán mientras se arrastra
     this.tool = 'select';
     this.dims = null;
     this.draft = null; // forma en construcción
@@ -59,6 +67,7 @@ export class ShapeEditor {
     this.gBin = el('g', { class: 'ed-bin' }, this.svg);
     this.gShapes = el('g', { class: 'ed-shapes' }, this.svg);
     this.gDraft = el('g', { class: 'ed-draft' }, this.svg);
+    this.gMeasure = el('g', { class: 'ed-measure' }, this.svg);
     this.gHandles = el('g', { class: 'ed-handles' }, this.svg);
 
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -97,14 +106,66 @@ export class ShapeEditor {
 
   setShapes(shapes) {
     this.shapes = shapes;
-    if (this.selected && !shapes.some((s) => s.id === this.selected)) this.selected = null;
+    const ids = new Set(shapes.map((s) => s.id));
+    this.selection = new Set([...this.selection].filter((id) => ids.has(id)));
+    if (this.selected && !ids.has(this.selected)) this.selected = [...this.selection][0] ?? null;
     this.render();
   }
 
-  select(id) {
-    this.selected = id;
+  /** Holgura por lado: para decir qué pared queda entre los huecos. */
+  setClearance(c) {
+    this.clearance = Number(c) || 0;
     this.render();
-    this.hooks.onSelect(id);
+  }
+
+  /**
+   * Elegir una forma. Con `add`, se suma a las elegidas (o se quita si ya
+   * estaba); sin él, queda solo esa.
+   */
+  select(id, { add = false } = {}) {
+    if (!add) this.selection = new Set(id ? [id] : []);
+    else if (id && this.selection.has(id)) this.selection.delete(id);
+    else if (id) this.selection.add(id);
+    this.selected = id && this.selection.has(id) ? id : [...this.selection].at(-1) ?? null;
+    this.render();
+    this.hooks.onSelect(this.selected);
+    this.hooks.onSelection?.([...this.selection]);
+  }
+
+  selectMany(ids) {
+    this.selection = new Set(ids);
+    this.selected = ids.at(-1) ?? null;
+    this.render();
+    this.hooks.onSelect(this.selected);
+    this.hooks.onSelection?.([...this.selection]);
+  }
+
+  /** Las formas con las que trabajan alinear y repartir: las elegidas o, si no hay, todas. */
+  targets() {
+    const sel = this.shapes.filter((s) => this.selection.has(s.id));
+    return sel.length ? sel : this.shapes;
+  }
+
+  /**
+   * Alinear o repartir.
+   * @param {'align'|'distribute'} what
+   * @param {object} o  align: { mode, to }; distribute: { axis, mode, gap }
+   * @returns {number} cuántas formas se han movido
+   */
+  arrange(what, o) {
+    const list = this.targets().map((s) => ({ s, b: shapeBounds(s) })).filter((x) => x.b);
+    if (!list.length) return 0;
+    const area = this.dims.inner;
+    const bs = list.map((x) => x.b);
+    const deltas = what === 'align' ? align(bs, o.mode, o.to, area) : distribute(bs, o.axis, { mode: o.mode, gap: o.gap, area });
+    const patches = {};
+    list.forEach(({ s }, i) => {
+      const { dx, dy } = deltas[i];
+      if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) patches[s.id] = { x: r2(s.x + dx), y: r2(s.y + dy) };
+    });
+    const n = Object.keys(patches).length;
+    if (n) this.updateMany(patches, true);
+    return n;
   }
 
   setTool(tool) {
@@ -177,7 +238,7 @@ export class ShapeEditor {
     for (const s of this.shapes) {
       const parts = shapeParts(s, 8);
       if (!parts.length) continue;
-      const g = el('g', { class: `ed-shape${s.id === this.selected ? ' is-selected' : ''}${s.type === 'finger' ? ' is-finger' : ''}`, 'data-id': s.id }, this.gShapes);
+      const g = el('g', { class: `ed-shape${this.selection.has(s.id) ? ' is-selected' : ''}${s.type === 'finger' ? ' is-finger' : ''}`, 'data-id': s.id }, this.gShapes);
       el('path', { d: parts.map((pts) => this.pathFor(pts)).join(' '), style: `--depth:${(0.25 + 0.55 * (s.depth / maxDepth)).toFixed(2)}` }, g);
       if (s.type === 'lens' && s.orient === 'horizontal') {
         // eje de la cuna redonda
@@ -188,10 +249,60 @@ export class ShapeEditor {
       const label = el('text', { x: s.x, y: this.sy(s.y), class: 'ed-label' }, g);
       label.textContent = s.name || SHAPE_TYPES[s.type];
       const sub = el('text', { x: s.x, y: this.sy(s.y) + 13 * px, class: 'ed-sub' }, g);
-      sub.textContent = ORIENTATIONS[s.orient] ? `${ORIENTATIONS[s.orient]} · ${r2(s.depth)} mm` : `${r2(s.depth)} mm`;
+      const orient = (s.type === 'hdd' ? HDD_ORIENTATIONS : ORIENTATIONS)[s.orient];
+      sub.textContent = orient ? `${orient} · ${r2(s.depth)} mm` : `${r2(s.depth)} mm`;
     }
-    if (this.selected) this.drawHandles(this.shapes.find((s) => s.id === this.selected));
+    if (this.selected && this.selection.size === 1) this.drawHandles(this.shapes.find((s) => s.id === this.selected));
+    this.drawMeasures();
     this.drawDraft();
+  }
+
+  /**
+   * Guías del imán (líneas magenta) y distancias desde lo elegido hasta lo más
+   * cercano en cada dirección: otro hueco o el borde de la caja.
+   */
+  drawMeasures() {
+    this.gMeasure.replaceChildren();
+    if (this.tool !== 'select' || !this.selection.size) return;
+    const px = this.mmPerPx();
+    const sel = this.shapes.filter((s) => this.selection.has(s.id));
+    const b = unionBounds(sel.map(shapeBounds).filter(Boolean));
+    if (!b) return;
+    const others = this.shapes.filter((s) => !this.selection.has(s.id) && s.type !== 'finger').map(shapeBounds).filter(Boolean);
+    const box = { x0: 0, y0: 0, x1: this.dims.width, y1: this.dims.depth };
+    if (this.selection.size > 1) {
+      el('rect', { x: b.x0, y: this.sy(b.y1), width: b.x1 - b.x0, height: b.y1 - b.y0, class: 'ed-group' }, this.gMeasure);
+    }
+    for (const g of this.guides?.guides ?? []) {
+      const [x1, y1, x2, y2] = g.axis === 'x' ? [g.at, g.from, g.at, g.to] : [g.from, g.at, g.to, g.at];
+      el('line', { x1, y1: this.sy(y1), x2, y2: this.sy(y2), class: 'ed-guide' }, this.gMeasure);
+    }
+    const equal = new Set((this.guides?.equal ?? []).map((e) => `${e.axis}:${r2(e.gap)}`));
+    const c = this.clearance;
+    for (const m of measureGaps(b, others, box)) {
+      const [x1, y1, x2, y2] = m.line;
+      const axis = m.dir === 'left' || m.dir === 'right' ? 'x' : 'y';
+      const hot = equal.has(`${axis}:${r2(m.gap)}`);
+      const g = el('g', { class: `ed-dist${m.toWall ? ' to-wall' : ''}${hot ? ' is-equal' : ''}` }, this.gMeasure);
+      el('line', { x1, y1: this.sy(y1), x2, y2: this.sy(y2) }, g);
+      const tick = 3 * px;
+      for (const [x, y] of [[x1, y1], [x2, y2]]) {
+        if (axis === 'x') el('line', { x1: x, y1: this.sy(y) - tick, x2: x, y2: this.sy(y) + tick }, g);
+        else el('line', { x1: x - tick, y1: this.sy(y), x2: x + tick, y2: this.sy(y) }, g);
+      }
+      // pared que queda de verdad (los huecos llevan holgura alrededor)
+      const wall = m.gap - (m.toWall ? c : 2 * c);
+      const text = c > 0 ? `${fmtMM(m.gap)} mm · pared ${fmtMM(Math.max(0, wall))} mm` : `${fmtMM(m.gap)} mm`;
+      const w = text.length * 6.1 * px + 8 * px, h = 15 * px;
+      // la etiqueta, en medio de la línea pero sin salirse del dibujo
+      const pad = 8 - 1;
+      const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+      const cx = clamp((x1 + x2) / 2, -pad + w / 2, this.dims.width + pad - w / 2);
+      const cy = clamp(this.sy((y1 + y2) / 2), -pad + h / 2, this.dims.depth + pad - h / 2);
+      el('rect', { x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: 4 * px, class: 'ed-dist-bg' }, g);
+      const t = el('text', { x: cx, y: cy + 3.6 * px, class: 'ed-dist-text' }, g);
+      t.textContent = text;
+    }
   }
 
   /** Posición del tirador de tamaño de una forma (en mm de la caja). */
@@ -221,6 +332,10 @@ export class ShapeEditor {
 
   drawDraft() {
     this.gDraft.replaceChildren();
+    if (this.marquee) {
+      const { start: [x0, y0], cursor: [x1, y1] } = this.marquee;
+      el('rect', { x: Math.min(x0, x1), y: this.sy(Math.max(y0, y1)), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0), class: 'ed-marquee' }, this.gDraft);
+    }
     const d = this.draft;
     if (!d) return;
     if (d.kind === 'rect' || d.kind === 'circle') {
@@ -277,6 +392,23 @@ export class ShapeEditor {
     this.emit(commit);
   }
 
+  /** Cambia varias formas a la vez: { id: patch }. */
+  updateMany(patches, commit = true) {
+    this.shapes = this.shapes.map((s) => (patches[s.id] ? { ...s, ...patches[s.id] } : s));
+    this.emit(commit);
+  }
+
+  /** Borra las formas elegidas. */
+  removeSelected() {
+    if (!this.selection.size) return;
+    this.shapes = this.shapes.filter((x) => !this.selection.has(x.id));
+    this.selection = new Set();
+    this.selected = null;
+    this.emit(true);
+    this.hooks.onSelect(null);
+    this.hooks.onSelection?.([]);
+  }
+
   // ---------- ratón ----------
   onDown(e) {
     if (!this.dims || e.button !== 0) return;
@@ -292,13 +424,24 @@ export class ShapeEditor {
         this.drag = { kind: handle.dataset.handle, id: s.id, orig: s };
         return;
       }
+      const add = e.shiftKey || e.metaKey || e.ctrlKey;
       if (shapeEl) {
-        const s = this.shapes.find((x) => x.id === shapeEl.dataset.id);
-        if (this.selected !== s.id) this.select(s.id);
-        this.drag = { kind: 'move', id: s.id, start: p, orig: s, moved: false };
+        const id = shapeEl.dataset.id;
+        if (add) { this.select(id, { add: true }); if (!this.selection.has(id)) return; }
+        else if (!this.selection.has(id)) this.select(id);
+        else if (this.selected !== id) { this.selected = id; this.hooks.onSelect(id); }
+        // se mueven todas las elegidas
+        const origs = this.shapes.filter((x) => this.selection.has(x.id));
+        this.drag = {
+          kind: 'move', start: p, origs, moved: false,
+          bounds: unionBounds(origs.map(shapeBounds).filter(Boolean)),
+          others: this.shapes.filter((x) => !this.selection.has(x.id) && x.type !== 'finger').map(shapeBounds).filter(Boolean),
+        };
         return;
       }
-      this.select(null);
+      // en un sitio vacío: recuadro para elegir varias
+      this.marquee = { start: p, cursor: p, add, base: add ? [...this.selection] : [] };
+      if (!add) this.select(null);
       return;
     }
     if (this.tool === 'rect' || this.tool === 'circle') {
@@ -324,9 +467,25 @@ export class ShapeEditor {
     if (this.drag) {
       const { kind, orig } = this.drag;
       if (kind === 'move') {
-        const dx = snap(p[0] - this.drag.start[0]), dy = snap(p[1] - this.drag.start[1]);
-        if (dx || dy) this.drag.moved = true;
-        this.update(orig.id, { x: r2(orig.x + dx), y: r2(orig.y + dy) }, false);
+        const { origs, bounds, others } = this.drag;
+        let dx = p[0] - this.drag.start[0], dy = p[1] - this.drag.start[1];
+        if (!this.drag.moved && Math.hypot(dx, dy) < 2 * this.mmPerPx()) return; // un clic no mueve
+        this.drag.moved = true;
+        this.guides = null;
+        if (this.magnet && !e.altKey && bounds) {
+          // imán: a bordes y centros de los demás huecos y de la caja
+          const sn = snapMove(moveBounds(bounds, dx, dy), others, this.dims.inner, MAGNET_PX * this.mmPerPx());
+          const sx = sn.dx !== 0 || sn.guides.some((g) => g.axis === 'x') || sn.equal.some((q) => q.axis === 'x');
+          const sy = sn.dy !== 0 || sn.guides.some((g) => g.axis === 'y') || sn.equal.some((q) => q.axis === 'y');
+          dx = sx ? dx + sn.dx : snap(dx);
+          dy = sy ? dy + sn.dy : snap(dy);
+          this.guides = sn;
+        } else {
+          dx = snap(dx);
+          dy = snap(dy);
+        }
+        const patches = Object.fromEntries(origs.map((o) => [o.id, { x: r2(o.x + dx), y: r2(o.y + dy) }]));
+        this.updateMany(patches, false);
       } else if (kind === 'size') {
         // tamaño medido en los ejes propios de la forma (respeta el giro)
         const a = ((orig.rot || 0) * Math.PI) / 180;
@@ -345,6 +504,11 @@ export class ShapeEditor {
       }
       return;
     }
+    if (this.marquee) {
+      this.marquee.cursor = p;
+      this.drawDraft();
+      return;
+    }
     if (!this.draft) return;
     if (this.draft.kind === 'draw') {
       if (e.buttons & 1) {
@@ -361,7 +525,23 @@ export class ShapeEditor {
     if (this.drag) {
       const { kind, moved } = this.drag;
       this.drag = null;
+      this.guides = null;
       if (kind !== 'move' || moved) this.emit(true);
+      else this.render();
+      return;
+    }
+    if (this.marquee) {
+      const m = this.marquee;
+      this.marquee = null;
+      const r = { x0: Math.min(m.start[0], m.cursor[0]), x1: Math.max(m.start[0], m.cursor[0]), y0: Math.min(m.start[1], m.cursor[1]), y1: Math.max(m.start[1], m.cursor[1]) };
+      this.drawDraft();
+      if (r.x1 - r.x0 < 1 && r.y1 - r.y0 < 1) return;
+      // las que toca el recuadro
+      const hit = this.shapes.filter((s) => {
+        const b = shapeBounds(s);
+        return b && b.x0 < r.x1 && b.x1 > r.x0 && b.y0 < r.y1 && b.y1 > r.y0;
+      }).map((s) => s.id);
+      this.selectMany([...new Set([...m.base, ...hit])]);
       return;
     }
     const d = this.draft;
@@ -406,15 +586,15 @@ export class ShapeEditor {
       return;
     }
     if (e.key === 'Enter' && this.draft?.kind === 'polygon') { this.finishPolygon(); return; }
-    if (!this.selected) return;
-    const s = this.shapes.find((x) => x.id === this.selected);
-    if (!s) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && this.tool === 'select') {
+      e.preventDefault();
+      this.selectMany(this.shapes.map((x) => x.id));
+      return;
+    }
+    if (!this.selection.size) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      this.shapes = this.shapes.filter((x) => x.id !== s.id);
-      this.selected = null;
-      this.emit(true);
-      this.hooks.onSelect(null);
+      this.removeSelected();
       return;
     }
     const step = e.shiftKey ? 5 : SNAP;
@@ -422,7 +602,8 @@ export class ShapeEditor {
     if (moves[e.key]) {
       e.preventDefault();
       const [dx, dy] = moves[e.key];
-      this.update(s.id, { x: r2(s.x + dx), y: r2(s.y + dy) });
+      const patches = Object.fromEntries(this.shapes.filter((x) => this.selection.has(x.id)).map((x) => [x.id, { x: r2(x.x + dx), y: r2(x.y + dy) }]));
+      this.updateMany(patches);
     }
   }
 }

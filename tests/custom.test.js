@@ -532,3 +532,32 @@ test('topes: se puede quitar solo uno, o los dos', () => {
   const both = vol(true), one = vol({ mount: false, front: true }), none = vol(false);
   assert.ok(both > one && one > none, `${both} > ${one} > ${none}`);
 });
+
+test('vista previa: cámaras y objetivos dentro de la caja', async () => {
+  const { presetGhosts, customDimensions, DEFAULT_CUSTOM: D } = await import('../src/core/custom.js');
+  const { defaultCamera, defaultLens } = await import('../src/core/photo.js');
+  const opts = { ...D, cellsX: 4, cellsY: 3, heightUnits: 8, clearance: 1 };
+  const d = customDimensions(opts);
+  const cam = { id: 'c', ...defaultCamera('mirrorless'), acc: [], ld: 0, ll: 0, gd: 0, ph: 0, x: 60, y: 60, rot: 0, depth: 30 };
+  const [g] = presetGhosts([cam], opts);
+  const body = g.parts[0];
+  // de pie: el cuerpo apoyado en el fondo del hueco, con su ancho, fondo y alto
+  assert.equal(body.sx, cam.w);
+  assert.equal(body.sy, cam.bd);
+  assert.ok(Math.abs(body.z - body.sz / 2 - (d.wallTop - 30)) < 1e-9);
+  // tumbada boca arriba: el fondo del cuerpo pasa a ser su alto
+  const [lying] = presetGhosts([{ ...cam, orient: 'horizontal', depth: 20 }], opts);
+  assert.equal(lying.parts[0].sz, cam.bd);
+  assert.equal(lying.parts[0].sy, cam.h);
+  assert.ok(Math.abs(lying.parts[0].z - cam.bd / 2 - (d.wallTop - 20)) < 1e-9);
+  // objetivo de pie: un cilindro por tramo, uno encima de otro
+  const lens = { id: 'l', ...defaultLens('zoom'), x: 120, y: 60, rot: 0, depth: 40 };
+  const [lg] = presetGhosts([lens], opts);
+  assert.equal(lg.parts.length, 3);
+  assert.ok(lg.parts.every((p) => p.kind === 'cyl' && p.axis === 'z'));
+  assert.ok(Math.abs(lg.parts[0].z - lg.parts[0].len / 2 - (d.wallTop - 40)) < 1e-9);
+  // tumbado en su cuna: el eje a un radio del fondo
+  const [lh] = presetGhosts([{ ...lens, orient: 'horizontal', depth: 50 }], opts);
+  assert.ok(lh.parts.every((p) => p.axis === 'x'));
+  assert.ok(Math.abs(lh.parts[0].z - (d.wallTop - 50 + 43)) < 1e-9); // radio mayor 43 mm
+});
