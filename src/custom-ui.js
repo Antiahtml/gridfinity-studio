@@ -138,12 +138,14 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     const hint = $('#editor-hint');
     if (!C.shapes.length) { hint.textContent = 'Primero añade algún hueco.'; return; }
     const wall = Math.max(0, parseFloat($('#ed-gap').value) || 0);
-    const res = packShapes(C.shapes, C.opts, { wall });
+    const rotate = $('#ed-pack-rotate').checked;
+    const res = packShapes(C.shapes, C.opts, { wall, rotate });
     if (!res) {
       hint.textContent = `No caben en una caja de 12 × 12 celdas con ${fmt(wall)} mm de pared. Prueba con menos pared o en dos cajas.`;
       return;
     }
     const before = `${C.opts.cellsX} × ${C.opts.cellsY}`;
+    const turned = res.shapes.filter((s, i) => s.type !== 'finger' && (s.rot || 0) !== (C.shapes[i].rot || 0)).length;
     C.opts.cellsX = res.cellsX;
     C.opts.cellsY = res.cellsY;
     C.shapes = res.shapes;
@@ -155,9 +157,10 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     schedule();
     commit();
     const now = `${res.cellsX} × ${res.cellsY}`;
+    const spin = !rotate ? ' sin girar ninguno' : turned ? ` y ${turned === 1 ? 'uno girado' : `${turned} girados`} 90°` : '';
     hint.textContent = now === before
-      ? `Recolocados con ${fmt(wall)} mm de pared. La caja sigue en ${now} celdas: es lo mínimo para estos huecos.`
-      : `Recolocados con ${fmt(wall)} mm de pared: la caja pasa de ${before} a ${now} celdas. Si no te gusta, deshaz con ⌘Z.`;
+      ? `Recolocados con ${fmt(wall)} mm de pared${spin}. La caja sigue en ${now} celdas: es lo mínimo para estos huecos.`
+      : `Recolocados con ${fmt(wall)} mm de pared${spin}: la caja pasa de ${before} a ${now} celdas. Si no te gusta, deshaz con ⌘Z.`;
   });
 
   const setTool = (tool) => editor.setTool(tool);
@@ -486,9 +489,10 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       const resized = resizePolygon(s, key === 'w' ? Math.max(0.5, v) : size.w, key === 'h' ? Math.max(0.5, v) : size.h);
       patch = { points: resized.points };
     } else {
-      const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1, n: 1, gap: 0.8 }[key];
+      const min = { w: 0.5, h: 0.5, d: 0.5, depth: 0.2, r: 0, bd: 1, gd: 0, gw: 0, ld: 0, ll: 0, len: 1, n: 1, gap: 0.8, fit: 0.1 }[key];
       patch = { [key]: min !== undefined ? Math.max(min, v) : v };
       if (key === 'n') patch.n = Math.min(40, Math.round(patch.n));
+      if (key === 'fit') patch.fit = Math.min(2, patch.fit);
       // escribir la profundidad de un disco a mano quita la automática
       if (key === 'depth' && (s.type === 'hdd' || s.type === 'cards')) patch.autoDepth = false;
     }

@@ -18,14 +18,22 @@ export const CARD_ORIENTATIONS = {
   flat: 'Tumbadas',
 };
 
-const FIT = 0.3; // holgura propia de cada ranura, por lado (las tarjetas van justas)
+// Holgura propia de cada ranura, por lado. Con 0,3 mm las tarjetas no entraban
+// (las impresoras suelen dejar los huecos estrechos algo más pequeños):
+// 0,6 mm por lado entra sin forzar y la tarjeta sigue de pie. Se puede cambiar.
+export const CARD_FIT = 0.6;
+const FIT_MIN = 0.1, FIT_MAX = 2;
+const fitOf = (s) => {
+  const v = Number(s.fit);
+  return Number.isFinite(v) ? Math.min(FIT_MAX, Math.max(FIT_MIN, v)) : CARD_FIT;
+};
 const MAX_CARDS = 40;
 const round05 = (v) => Math.round(v * 2) / 2;
 
 /** Hueco de tarjetas nuevo. */
 export function defaultCards(kind = 'sd') {
   const k = CARD_TYPES[kind] ? kind : 'sd';
-  return { type: 'cards', kind: k, orient: 'slot', n: k === 'microsd' ? 8 : 6, gap: 2, autoDepth: true, name: `Tarjetas ${CARD_TYPES[k].name}` };
+  return { type: 'cards', kind: k, orient: 'slot', n: k === 'microsd' ? 8 : 6, gap: 2, fit: CARD_FIT, autoDepth: true, name: `Tarjetas ${CARD_TYPES[k].name}` };
 }
 
 /** Medidas de la tarjeta. */
@@ -43,10 +51,12 @@ const gapOf = (s) => Math.max(0.8, Math.min(20, Number(s.gap) || 2));
 function cell(s) {
   const c = cardDims(s);
   if (s.orient === 'flat') {
-    const w = c.w + 2 * FIT, h = c.l + 2 * FIT;
+    const f = fitOf(s);
+    const w = c.w + 2 * f, h = c.l + 2 * f;
     return { w, h, pitch: w + Math.max(gapOf(s), 1.2) };
   }
-  const w = c.w + 2 * FIT, h = c.t + 2 * FIT;
+  const f = fitOf(s);
+  const w = c.w + 2 * f, h = c.t + 2 * f;
   return { w, h, pitch: h + gapOf(s) };
 }
 
@@ -131,8 +141,9 @@ export function sanitizeCards(s, NUM) {
     orient: s.orient === 'flat' ? 'flat' : 'slot',
     n: Math.round(NUM(s.n, 1, MAX_CARDS) ?? 6),
     gap: NUM(s.gap, 0.8, 20) ?? 2,
+    fit: NUM(s.fit, FIT_MIN, FIT_MAX) ?? CARD_FIT,
     autoDepth: s.autoDepth !== false,
   };
 }
 
-export const CARD_LIMITS = { MAX_CARDS, FIT };
+export const CARD_LIMITS = { MAX_CARDS, FIT_MIN, FIT_MAX };

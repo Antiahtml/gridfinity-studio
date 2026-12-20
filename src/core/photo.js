@@ -41,7 +41,58 @@ export const CAMERA_FIELDS = {
   mx: { letter: 'H', label: 'Posición de la montura', help: 'Del centro del cuerpo al centro de la montura, mirando la cámara de frente (negativo = hacia la empuñadura, a la izquierda).' },
   ld: { letter: 'I', label: 'Ø del objetivo montado', help: 'Diámetro mayor del objetivo que va puesto (0 si se guarda sin objetivo).' },
   ll: { letter: 'J', label: 'Largo del objetivo montado', help: 'Desde la cara del cuerpo hasta el frontal del objetivo.' },
+  my: { letter: 'K', label: 'Altura de la montura', help: 'De la base al centro de la montura (o del objetivo), mirando la cámara de frente.' },
 };
+
+/**
+ * Distancias del borde del objetivo (o de la montura, si no lleva objetivo) a
+ * los lados de la cámara vista de frente: lo que se mide con un pie de rey.
+ *   gl: lado izquierdo (empuñadura) → borde izquierdo del objetivo
+ *   gr: borde derecho del objetivo → lado derecho
+ *   gb: base → borde de abajo del objetivo
+ *   gt: borde de arriba del objetivo → lo más alto de la cámara
+ * Pueden ser negativas si el objetivo es más grande que el cuerpo.
+ */
+export const LENS_GAPS = {
+  gl: 'Del lado izquierdo al borde del objetivo',
+  gr: 'Del borde del objetivo al lado derecho',
+  gb: 'De la base al borde de abajo del objetivo',
+  gt: 'Del borde de arriba del objetivo a lo alto de la cámara',
+};
+
+/** Diámetro del círculo de la vista frontal: el objetivo o, sin él, la montura. */
+export function mountDiameter(s) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0), ld = Math.max(0, Number(s.ld) || 0);
+  return ld > 0 ? ld : Math.min(h * 0.55, w * 0.45);
+}
+
+export function lensGaps(s) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0);
+  const mx = Math.max(-w / 2, Math.min(w / 2, Number(s.mx) || 0));
+  const my = mountHeight(s), D = mountDiameter(s);
+  return { gl: w / 2 + mx - D / 2, gr: w / 2 - mx - D / 2, gb: my - D / 2, gt: h - my - D / 2 };
+}
+
+/** Coloca el objetivo para que una de sus distancias al borde valga `v` (cambia mx o my). */
+export function setLensGap(s, key, v) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0), D = mountDiameter(s);
+  const r = (x) => Math.round(x * 10) / 10;
+  if (key === 'gl') s.mx = r(Math.max(-w / 2, Math.min(w / 2, v + D / 2 - w / 2)));
+  else if (key === 'gr') s.mx = r(Math.max(-w / 2, Math.min(w / 2, w / 2 - D / 2 - v)));
+  else if (key === 'gb') s.my = r(Math.max(0, Math.min(h, v + D / 2)));
+  else if (key === 'gt') s.my = r(Math.max(0, Math.min(h, h - D / 2 - v)));
+}
+
+/**
+ * Altura de la montura: de la base de la cámara al centro del objetivo. Si no
+ * se ha indicado, en el centro del cuerpo (sin el visor).
+ */
+export function mountHeight(s) {
+  const h = Math.max(0, Number(s.h) || 0);
+  const ph = Math.min(Math.max(0, Number(s.ph) || 0), h * 0.6);
+  const v = Number(s.my);
+  return Number.isFinite(v) && s.my !== null && s.my !== '' ? Math.max(0, Math.min(h, v)) : (h - ph) / 2;
+}
 
 const CAMERA_BASE = { w: 130, h: 90, bd: 45, gd: 0, gw: 0, pw: 0, ph: 0, mx: 0, ld: 0, ll: 0, r: 6 };
 
@@ -68,6 +119,7 @@ export const ACCESSORY_TYPES = {
   shutter: { name: 'Disparador', help: 'Botón de disparo.', round: true },
   dial: { name: 'Dial', help: 'Dial de velocidad, ISO, rebobinado…', round: true },
   bump: { name: 'Saliente', help: 'Cualquier otra cosa que sobresalga por arriba: palanca, micrófono…', round: false },
+  wheel: { name: 'Rueda trasera', help: 'Rueda o botón que sobresale por detrás, como la de pasar la película. Tumbada, se le hace un hueco más hondo debajo.', round: true, back: true },
 };
 
 /** Centro de un añadido (desde el centro del cuerpo) a partir de cómo se mide. */
@@ -95,6 +147,8 @@ export function newAccessory(t, cam = {}) {
     // disparador y dial, en el lado de la empuñadura (a la izquierda de frente)
     case 'shutter': return { t, from: 'left', e: 11, y: Math.round(bd * 0.65), w: 10, h: 6 };
     case 'dial': return { t, from: 'left', e: 23, y: back, w: 26, h: 9 };
+    // rueda de pasar la película: por detrás, en el lado derecho visto de frente
+    case 'wheel': return { t, from: 'right', e: 12, y: 0, z: Math.round(h * 0.6), w: 18, h: 6 };
     default: return { t: 'bump', from: 'center', e: 0, y: back, w: 20, d: 14, h: 8 };
   }
 }
@@ -116,6 +170,7 @@ export function cameraAccessories(s) {
       out.z = num(a.z, base.z);
       out.out = num(a.out, base.out, 1, 100);
     } else {
+      if (a.t === 'wheel') out.z = num(a.z, base.z);
       if (!ACCESSORY_TYPES[a.t].round) out.d = num(a.d, base.d, 1);
       const bodyW = Number(s.w) || 0;
       if (['left', 'right', 'center'].includes(a.from) && Number.isFinite(Number(a.e))) {
@@ -387,7 +442,7 @@ export function photoParts(s) {
     } else {
       parts.push({ kind: 'rect', x0: -w / 2, y0: -h / 2, x1: w / 2, y1: top, r });
     }
-    if (ld > 0) parts.push({ kind: 'circle', cx: fmx, cy: (-h / 2 + top - ph) / 2, d: ld });
+    if (ld > 0) parts.push({ kind: 'circle', cx: fmx, cy: -h / 2 + mountHeight(s), d: ld });
     return parts.concat(accessoryParts(s, w, h, bd, r));
   }
   parts.push({ kind: 'rect', x0: -w / 2, y0: -bd / 2, x1: w / 2, y1: bd / 2, r });
@@ -396,6 +451,19 @@ export function photoParts(s) {
   // objetivo montado, saliendo por delante
   if (ld > 0 && ll > 0) parts.push({ kind: 'rect', x0: mx - ld / 2, y0: -bd / 2 - ll, x1: mx + ld / 2, y1: -bd / 2 + Math.min(r, bd / 2), r: Math.min(3, ld / 4) });
   return parts.concat(accessoryParts(s, w, h, bd, r));
+}
+
+/**
+ * Partes que necesitan un hueco más hondo que el resto: las ruedas traseras de
+ * una cámara tumbada (boca arriba, la rueda queda por debajo de la trasera).
+ * En coordenadas locales, como photoParts; `extra` = cuánto más hondo.
+ * @returns {{kind:'circle', cx:number, cy:number, d:number, extra:number}[]}
+ */
+export function photoDeepParts(s) {
+  if (s.type !== 'camera' || s.orient !== 'horizontal') return [];
+  const h = Math.max(0, Number(s.h) || 0);
+  return cameraAccessories(s).filter((a) => a.t === 'wheel')
+    .map((a) => ({ kind: 'circle', cx: a.x, cy: -h / 2 + a.z, d: a.w, extra: a.h }));
 }
 
 /**
@@ -420,6 +488,13 @@ function accessoryParts(s, w, h, bd, r) {
         if (lying) parts.push({ kind: 'rect', x0, y0: -h / 2 + a.z - a.h / 2, x1, y1: -h / 2 + a.z + a.h / 2, r: 1 });
         else parts.push({ kind: 'rect', x0, y0: yc - a.w / 2, x1, y1: yc + a.w / 2, r: 1 });
       }
+      continue;
+    }
+    if (a.t === 'wheel') {
+      // de pie: sobresale por detrás (si queda dentro del hueco); tumbada,
+      // queda debajo: ocupa su círculo y photoDeepParts le da un hueco más hondo
+      if (lying) parts.push({ kind: 'circle', cx: a.x, cy: -h / 2 + a.z, d: a.w });
+      else if (a.z - a.w / 2 < depth) parts.push({ kind: 'rect', x0: a.x - a.w / 2, y0: bd / 2 - lap, x1: a.x + a.w / 2, y1: bd / 2 + a.h, r: Math.min(2, a.w / 4) });
       continue;
     }
     if (!lying) continue; // de pie, lo de arriba queda fuera del hueco

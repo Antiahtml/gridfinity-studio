@@ -474,7 +474,8 @@
               <button type="button" data-dist="y" data-mode="gap" title="Separar a lo largo dejando esa pared entre huecos"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="2" width="10" height="5" rx="1"/><rect x="5" y="13" width="10" height="5" rx="1"/><path d="M10 8v4M8 8h4M8 12h4"/></svg></button>
             </span>
             <span class="sep"></span>
-            <button type="button" id="ed-pack" class="ab-pack" title="Recoloca todos los huecos (girándolos si ayuda) para que la caja necesite las menos celdas posibles, con esa pared entre ellos"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="9" height="5" rx="1"/><rect x="2" y="9" width="4" height="9" rx="1"/><rect x="8" y="9" width="10" height="4" rx="1"/><rect x="13" y="2" width="5" height="5" rx="1"/><rect x="8" y="15" width="10" height="3" rx="1"/></svg>Ocupar lo mínimo</button>
+            <span class="ab-packer"><button type="button" id="ed-pack" class="ab-pack" title="Recoloca todos los huecos (girándolos si ayuda) para que la caja necesite las menos celdas posibles, con esa pared entre ellos"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="9" height="5" rx="1"/><rect x="2" y="9" width="4" height="9" rx="1"/><rect x="8" y="9" width="10" height="4" rx="1"/><rect x="13" y="2" width="5" height="5" rx="1"/><rect x="8" y="15" width="10" height="3" rx="1"/></svg>Ocupar lo mínimo</button>
+            <label class="ab-rotate" title="Deja que «Ocupar lo mínimo» gire los huecos 90° cuando así caben mejor"><input type="checkbox" id="ed-pack-rotate" checked /> Girar</label></span>
             <span class="ab-count" id="ed-arrange-count"></span>
           </div>
           <div id="editor-canvas" class="editor-canvas"></div>
@@ -552,8 +553,9 @@
                 <label class="field"><span>Cuántas</span><span class="input"><input type="number" step="1" min="1" max="40" data-prop="n" /></span></label>
                 <label class="field" title="Plástico que queda entre dos tarjetas"><span>Pared entre ellas</span><span class="input"><input type="number" step="0.2" min="0.8" max="20" data-prop="gap" /><em>mm</em></span></label>
               </div>
+              <label class="field" title="Lo que se agranda cada ranura por cada lado respecto a la tarjeta. Si no entra, súbela; si baila, bájala."><span>Holgura de la ranura (por lado)</span><span class="input"><input type="number" step="0.1" min="0.1" max="2" data-prop="fit" /><em>mm</em></span></label>
               <label class="check small" title="De pie, cada tarjeta asoma lo justo para cogerla con dos dedos; tumbadas, el hueco es su grosor más 1 mm. Si escribes la profundidad a mano, se desactiva."><input type="checkbox" data-prop="autoDepth" /> Profundidad automática</label>
-              <small class="support-note">Las ranuras llevan su propio ajuste de 0,3 mm por lado, para que las tarjetas no bailen.</small>
+              <small class="support-note">Las ranuras usan esta holgura en vez de la general. Si la tarjeta no entra, súbela (0,8 mm); si baila, bájala (0,4 mm). Conviene imprimir antes una caja pequeña de prueba.</small>
             </div>
             <div class="row two when-shape-wh">
               <label class="field"><span>Ancho</span><span class="input"><input type="number" step="0.1" min="0.5" data-prop="w" /><em>mm</em></span></label>

@@ -9,7 +9,7 @@ import { PITCH, HEIGHT_UNIT, BIN_CLEARANCE, BIN_CORNER_RADIUS, BIN_FOOT_HEIGHT, 
 import { buildBin, binDimensions, DEFAULT_BIN } from './bin.js';
 import {
   photoParts, PHOTO_TYPES, ORIENTATIONS, CAMERA_TYPES, LENS_TYPES, lensSections, lensSteps, withLensTotals, cameraAccessories,
-  usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES,
+  usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES, mountHeight, photoDeepParts,
 } from './photo.js';
 import { hddParts, sanitizeHdd, hddFootprint, hddDims } from './hdd.js';
 import { cardParts, cardGhostParts, cardCell, sanitizeCards } from './cards.js';
@@ -399,6 +399,9 @@ export function sanitizeDesign(data) {
         if (typeof s.kind === 'string' && CAMERA_TYPES[s.kind]) out.kind = s.kind;
         const fields = { w: [1, 600, 130], h: [1, 600, 90], bd: [1, 400, 45], gd: [0, 400, 0], gw: [0, 600, 0], pw: [0, 600, 0], ph: [0, 300, 0], ld: [0, 400, 0], ll: [0, 600, 0], mx: [-300, 300, 0], r: [0, 100, 0] };
         for (const [k, [a, b, def]] of Object.entries(fields)) out[k] = NUM(s[k], a, b) ?? def;
+        // altura de la montura: solo si se indicó (si no, va en el centro del cuerpo)
+        const my = NUM(s.my, 0, 600);
+        if (my !== null) out.my = my;
         out.acc = cameraAccessories({ ...out, acc: s.acc });
       }
     } else {
@@ -483,12 +486,17 @@ function cameraGhostParts(s) {
   const parts = [{ kind: 'box', x: 0, y: 0, z: body / 2, sx: w, sy: bd, sz: body, r: Math.max(0, r) }];
   if (ph > 0 && pw > 0) parts.push({ kind: 'box', x: mx, y: 0, z: body + ph / 2, sx: pw, sy: bd * 0.85, sz: ph, r: Math.min(3, pw / 4, ph / 2 - 0.05) });
   if (gd > bd && gw > 0) parts.push({ kind: 'box', x: -w / 2 + gw / 2, y: bd / 2 - gd / 2, z: body / 2, sx: gw, sy: gd, sz: body, r: Math.max(0, Math.min(r * 1.5, gw / 2 - 0.05, 8)) });
-  if (ld > 0 && ll > 0) parts.push({ kind: 'cyl', axis: 'y', x: mx, y: -bd / 2 - ll / 2, z: Math.max(ld / 2, body / 2), d: ld, len: ll });
+  if (ld > 0 && ll > 0) parts.push({ kind: 'cyl', axis: 'y', x: mx, y: -bd / 2 - ll / 2, z: mountHeight(s), d: ld, len: ll });
   for (const a of cameraAccessories(s)) {
     const y = bd / 2 - a.y; // desde la trasera
     if (a.t === 'strap') {
       const sides = a.side === 'both' ? [-1, 1] : [a.side === 'left' ? -1 : 1];
       for (const sg of sides) parts.push({ kind: 'box', x: sg * (w / 2 + a.out / 2), y, z: a.z, sx: a.out, sy: a.w, sz: a.h, r: 0.5 });
+      continue;
+    }
+    if (a.t === 'wheel') {
+      // por detrás, sobresaliendo hacia atrás
+      parts.push({ kind: 'cyl', axis: 'y', x: a.x, y: bd / 2 + a.h / 2, z: a.z, d: a.w, len: a.h });
       continue;
     }
     const z0 = accessoryBase(s, a);
@@ -708,6 +716,16 @@ export function buildCustomBin(wasm, userOpts = {}, shapes = []) {
     } else {
       // el hueco hasta lo alto de la pared…
       pockets.push(keep(cs.extrude(depth).translate(0, 0, d.wallTop - depth)));
+      // …y más hondo donde algo sobresale por debajo (la rueda trasera de una cámara tumbada)
+      const a = ((s.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+      for (const p of photoDeepParts(s)) {
+        const extra = Math.min(p.extra, d.maxDepth - depth);
+        if (extra <= 0.05) continue;
+        const cx = s.x + p.cx * ca - p.cy * sa + off, cy = s.y + p.cx * sa + p.cy * ca + off;
+        const R = p.d / 2 + c;
+        const cyl = keep(Manifold.cylinder(extra + 0.02, R, R, seg, false).translate([cx, cy, d.wallTop - depth - extra]));
+        pockets.push(keep(cyl.intersect(innerSolid)));
+      }
     }
     // …y abierto hacia arriba por la boca (sobresale para cortar limpio)
     const mouth = keep(cs.intersect(opening));

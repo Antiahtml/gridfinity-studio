@@ -4,7 +4,7 @@
 
 import {
   CAMERA_TYPES, LENS_TYPES, ACCESSORY_TYPES, newAccessory, cameraAccessories, accessoryEdge, defaultCamera, defaultLens, withLensTotals,
-  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds,
+  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds, mountHeight, lensGaps, setLensGap,
 } from './core/photo.js';
 import { lensPlan, cameraPlan, cameraIcon, lensIcon } from './photo-plans.js';
 import { hddIcon } from './hdd-dialog.js';
@@ -25,7 +25,7 @@ function saveGear(list) {
   localStorage.setItem(GEAR_KEY, JSON.stringify(list.slice(0, 200)));
 }
 
-const SHAPE_KEYS = ['type', 'kind', 'orient', 'w', 'h', 'bd', 'gd', 'gw', 'pw', 'ph', 'mx', 'ld', 'll', 'r', 'acc', 'sections', 'd', 'len', 'support', 'saddles', 'stops'];
+const SHAPE_KEYS = ['type', 'kind', 'orient', 'w', 'h', 'bd', 'gd', 'gw', 'pw', 'ph', 'mx', 'my', 'ld', 'll', 'r', 'acc', 'sections', 'd', 'len', 'support', 'saddles', 'stops'];
 /** Solo las medidas del objeto (sin posición ni profundidad). */
 function gearShape(s) {
   return Object.fromEntries(SHAPE_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, structuredClone(s[k])]));
@@ -195,6 +195,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       shutter: icon('<rect x="3" y="13" width="18" height="7" rx="1.5"/><rect x="14" y="8.5" width="5" height="4.5" rx="2" class="fill"/>'),
       dial: icon('<rect x="3" y="14" width="18" height="6" rx="1.5"/><rect x="5" y="7" width="10" height="7" rx="1" class="fill"/><path d="M7.5 7v7M10 7v7M12.5 7v7"/>'),
       bump: icon('<rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M12 14l2.5-5H21"/>'),
+      wheel: icon('<rect x="3" y="4" width="12" height="16" rx="1.5"/><rect x="15" y="8" width="5" height="8" rx="1" class="fill"/><path d="M16.5 8v8M18.5 8v8"/>'),
       undo: icon('<path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 12"/>'),
       redo: icon('<path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 000 12"/>'),
     };
@@ -271,6 +272,8 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       if (ma) return Number(s.acc[Number(ma[1])]?.[ma[2]]) || 0;
       const msd = /^sd(\d+)\.(at|t)$/.exec(key);
       if (msd) return Number(s.saddles?.[Number(msd[1])]?.[msd[2]]) || 0;
+      if (key === 'my') return mountHeight(s);
+      if (['gl', 'gr', 'gb', 'gt'].includes(key)) return Math.round(lensGaps(s)[key] * 10) / 10;
       return Number(s[key]) || 0;
     }
     function setVal(key, v) {
@@ -294,6 +297,17 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       if (ma) {
         const a = s.acc[Number(ma[1])];
         if (a) a[ma[2]] = ['x', 'y'].includes(ma[2]) || (ma[2] === 'e' && a.from === 'center') ? r(v) : Math.max(['z', 'e'].includes(ma[2]) ? 0 : 0.5, r(v));
+        return;
+      }
+      if (key === 'my') { s.my = Math.max(0, Math.min(Number(s.h) || 0, r(v))); return; }
+      if (['gl', 'gr', 'gb', 'gt'].includes(key)) { setLensGap(s, key, v); return; }
+      if (key === 'ld') {
+        // al cambiar el diámetro, se quedan las distancias ya medidas a la izquierda y a la base
+        // (si el objetivo va centrado o a la altura por defecto, sigue así)
+        const g = lensGaps(s);
+        s.ld = Math.max(0, r(v));
+        if ((Number(s.mx) || 0) !== 0) setLensGap(s, 'gl', g.gl);
+        if (s.my !== undefined && s.my !== null && s.my !== '') setLensGap(s, 'gb', g.gb);
         return;
       }
       s[key] = key === 'mx' ? r(v) : Math.max(0, r(v));
@@ -337,6 +351,10 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
     const ACC_FIELDS = (a) => {
       const round = ACCESSORY_TYPES[a.t].round;
       if (a.t === 'strap') return [['z', 'Altura desde la base'], ['out', 'Sobresale por el lado'], ['w', 'Ancho de la tira'], ['h', 'Alto de la anilla'], ['y', 'Desde la trasera']];
+      if (a.t === 'wheel') {
+        const el = a.from === 'center' ? 'Del centro del cuerpo a su centro (− izq.)' : `Del lado ${a.from === 'left' ? 'izquierdo' : 'derecho'} a su borde`;
+        return [['e', el], ['z', 'Altura de su centro desde la base'], ['w', 'Diámetro'], ['h', 'Sobresale por detrás']];
+      }
       const eLabel = a.from === 'center' ? 'Del centro del cuerpo a su centro (− izq.)' : `Del lado ${a.from === 'left' ? 'izquierdo' : 'derecho'} a su borde`;
       return [['e', eLabel], ['y', 'Desde la trasera'], ['w', round ? 'Diámetro' : 'Ancho'], ...(round ? [] : [['d', 'Fondo']]), ['h', 'Sobresale por arriba']];
     };
@@ -344,6 +362,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
     const FROMS = [['left', 'Lado izq.'], ['center', 'Centro'], ['right', 'Lado der.']];
     const accSummary = (a) => (a.t === 'strap'
       ? `${SIDES.find(([v]) => v === a.side)?.[1].toLowerCase() ?? ''} · a ${fmt(a.z)} mm`
+      : a.t === 'wheel' ? `Ø ${fmt(a.w)} · sobresale ${fmt(a.h)} mm · a ${fmt(a.z)} mm de la base`
       : `${fmt(a.w)}${ACCESSORY_TYPES[a.t].round ? '' : ` × ${fmt(a.d)}`} · a ${fmt(a.e)} mm ${a.from === 'center' ? 'del centro' : `del lado ${a.from === 'left' ? 'izq.' : 'der.'}`}`);
     function renderAcc() {
       const box = $('.ws-acc');
@@ -370,7 +389,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
           <p class="acc-help">${ACCESSORY_TYPES[a.t].help}</p>
         </div>` : '';
       box.innerHTML = `<h3>Añadidos <small>${s.acc.length || ''}</small></h3>
-        ${s.acc.length ? `<ul class="acc-list">${items}</ul>` : '<p class="acc-help">Usa «Añadir» en la barra de la izquierda para poner correa, zapata, disparador, diales…</p>'}
+        ${s.acc.length ? `<ul class="acc-list">${items}</ul>` : '<p class="acc-help">Usa «Añadir» en la barra de la izquierda para poner correa, zapata, disparador, diales, rueda trasera…</p>'}
         ${fields}`;
       for (const b of box.querySelectorAll('[data-acc-sel]')) b.addEventListener('click', () => { sel = Number(b.dataset.accSel); draw(); });
       for (const b of box.querySelectorAll('[data-acc-del]')) b.addEventListener('click', () => removeAcc(Number(b.dataset.accDel)));
@@ -635,6 +654,18 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
         draw();
         return;
       }
+      const mountEl = !h && isCam && tool === 'edit' ? e.target.closest('[data-mount]') : null;
+      if (mountEl) {
+        // arrastrar el objetivo: a los lados (H) y arriba y abajo (K)
+        e.preventDefault();
+        if (editing) closeEdit(true);
+        drag = { move: true, mount: true, p0: toSvg(e), mx0: Number(s.mx) || 0, my0: mountHeight(s), moved: false };
+        frozen = { k: last.k, vb: last.vb };
+        focus = 'my';
+        svgBox.setPointerCapture(e.pointerId);
+        canvas.classList.add('is-dragging');
+        return;
+      }
       if (!h) return;
       e.preventDefault();
       if (editing) closeEdit(true);
@@ -655,6 +686,20 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
         const snap = (v) => Math.round(v / step) * step;
         const dx = (p.x - drag.p0.x) / frozen.k, dy = (p.y - drag.p0.y) / frozen.k;
         if (!drag.moved && Math.hypot(dx, dy) * frozen.k < 3) return; // un clic no mueve
+        if (drag.mount) {
+          const w = Number(s.w) || 0;
+          s.mx = Math.max(-w / 2, Math.min(w / 2, snap(drag.mx0 + dx)));
+          s.my = Math.max(0, Math.min(Number(s.h) || 0, snap(drag.my0 - dy)));
+          drag.moved = true;
+          draw();
+          const c = canvas.getBoundingClientRect();
+          tip.hidden = false;
+          const g = lensGaps(s);
+          tip.textContent = `${fmt(Math.round(g.gl * 10) / 10)} mm del lado izq. · ${fmt(Math.round(g.gb * 10) / 10)} mm de la base`;
+          tip.style.left = `${e.clientX - c.left + canvas.scrollLeft + 14}px`;
+          tip.style.top = `${e.clientY - c.top + canvas.scrollTop - 28}px`;
+          return;
+        }
         if (drag.saddle) {
           s.saddles[drag.i].at = snap(drag.a0.at + dx);
           drag.moved = true;
@@ -675,9 +720,10 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
           // se mueve la distancia al lateral desde el que se mide
           const de = a0.from === 'right' ? -dx : dx;
           a.e = a0.from === 'center' ? snap(a0.e + de) : Math.max(0, snap(a0.e + de));
-          if (drag.view === 't') a.y = snap(a0.y + dy);
+          if (a.t === 'wheel' && drag.view === 'f') a.z = Math.max(0, snap(a0.z - dy));
+          else if (drag.view === 't' && a.t !== 'wheel') a.y = snap(a0.y + dy);
           const where = a.from === 'center' ? 'del centro' : `del lado ${a.from === 'left' ? 'izquierdo' : 'derecho'}`;
-          label = `${fmt(a.e)} mm ${where}${drag.view === 't' ? ` · ${fmt(a.y)} de la trasera` : ''}`;
+          label = `${fmt(a.e)} mm ${where}${a.t === 'wheel' ? (drag.view === 'f' ? ` · a ${fmt(a.z)} de la base` : '') : drag.view === 't' ? ` · ${fmt(a.y)} de la trasera` : ''}`;
         }
         drag.moved = true;
         draw();

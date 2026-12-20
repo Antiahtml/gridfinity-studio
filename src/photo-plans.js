@@ -9,7 +9,7 @@
 // Mientras se arrastra, el editor congela la escala (`k`) y el lienzo (`vb`)
 // para que esa regla no cambie bajo el dedo.
 
-import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt } from './core/photo.js';
+import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt, mountHeight, mountDiameter, lensGaps, LENS_GAPS } from './core/photo.js';
 
 const f1 = (v) => (Math.round(v * 10) / 10).toLocaleString('es-ES');
 const n = (v) => Math.round(v * 100) / 100;
@@ -158,7 +158,9 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
   const depthTotal = Math.max(bd, gd) + ll;
   // vista frontal arriba y vista desde arriba debajo, a la misma escala
   const acc = cameraAccessories(s);
-  const tops = acc.map((a, i) => ({ a, i })).filter(({ a }) => a.t !== 'strap');
+  const tops = acc.map((a, i) => ({ a, i })).filter(({ a }) => a.t !== 'strap' && a.t !== 'wheel');
+  const wheels = acc.map((a, i) => ({ a, i })).filter(({ a }) => a.t === 'wheel');
+  const wheelOut = Math.max(0, ...wheels.map(({ a }) => a.h));
   const straps = acc.map((a, i) => ({ a, i })).filter(({ a }) => a.t === 'strap');
   const topExtra = Math.max(0, ...tops.map(({ a }) => accessoryBase(s, a) + a.h - h));
   const sideOut = Math.max(0, ...straps.map(({ a }) => a.out));
@@ -177,21 +179,31 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
   front += `<rect class="part${act('w', 'h')}" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(w * k)}" height="${n((h - ph) * k)}" rx="${n(r)}"/>`;
   if (hasGrip) front += `<rect class="part grip${act('gw', 'gd')}" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(gw * k)}" height="${n((h - ph) * k)}" rx="${n(r)}"/>`;
   if (hasHump) front += `<rect class="part${act('pw', 'ph')}" x="${n(fmX - pw * k / 2)}" y="${n(fy)}" width="${n(pw * k)}" height="${n(ph * k + r + 2)}" rx="${n(Math.min(r, 4))}"/>`;
-  const mountD = ld > 0 ? ld : Math.min(h * 0.55, w * 0.45);
-  const mountY = fBodyTop + (h - ph) * k / 2;
-  front += `<circle class="mount${ld > 0 ? ' has-lens' : ''}${act('ld', 'mx')}" cx="${n(fmX)}" cy="${n(mountY)}" r="${n(mountD * k / 2)}"/>`;
+  const mountD = mountDiameter(s);
+  const my = mountHeight(s);
+  const mountY = fy + (h - my) * k;
+  // el objetivo se arrastra entero: a los lados (H) y arriba y abajo (K)
+  front += `<circle class="mount${ld > 0 ? ' has-lens' : ''}${act('ld', 'mx', 'my', 'gl', 'gr', 'gb', 'gt')}" data-mount="1" cx="${n(fmX)}" cy="${n(mountY)}" r="${n(mountD * k / 2)}"><title>Arrastra el objetivo para moverlo</title></circle>`;
   front += dim(fx, fy + h * k, fx + w * k, fy + h * k, 24, f1(w), L('w'));
   front += dim(fx + w * k, fy, fx + w * k, fy + h * k, 22 + so, f1(h), L('h'));
   if (hasHump) {
     front += dim(fmX - pw * k / 2, fy, fmX + pw * k / 2, fy, -14, f1(pw), L('pw'));
     front += dim(fx, fy, fx, fBodyTop, -16 - so, f1(ph), L('ph'));
   }
-  front += dim(fx + w * k / 2, mountY, fmX, mountY, 0, '', {});
-  front += chip(fmX, mountY + 4, 'middle', f1(mx), L('mx'));
+  // posición del objetivo: del borde del círculo a cada lado de la cámara (lo que se mide con pie de rey)
+  const G = lensGaps(s), Rk = mountD * k / 2;
+  const Lg = (key) => ({ edit: key, label: LENS_GAPS[key], active: focus === key });
+  const gapDim = (x1, y1, x2, y2, key) => (Math.abs(x2 - x1) + Math.abs(y2 - y1) > 0.5 ? dim(x1, y1, x2, y2, 0, f1(G[key]), Lg(key)) : chip((x1 + x2) / 2, (y1 + y2) / 2 + 4, 'middle', f1(G[key]), Lg(key)));
+  front += gapDim(fx, mountY, fmX - Rk, mountY, 'gl');
+  front += gapDim(fmX + Rk, mountY, fx + w * k, mountY, 'gr');
+  front += gapDim(fmX, fy + h * k, fmX, mountY + Rk, 'gb');
+  front += gapDim(fmX, fy, fmX, mountY - Rk, 'gt');
+  // diámetro del objetivo, en el centro del círculo
+  if (ld > 0) front += chip(fmX, mountY + 4, 'middle', `Ø ${f1(ld)}`, L('ld'));
+  else front += `<text class="side-label" x="${n(fmX)}" y="${n(mountY + 4)}">montura</text>`;
   let knobs = '';
   knobs += knob(fx + w * k, fy + h * k / 2 + ph * k / 2, 'w', 'x', fx, 1, 1 / k, 'Arrastra para cambiar el ancho (A)');
   knobs += knob(fx + w * k / 2, fy + h * k, 'h', 'y', fy, 1, 1 / k, 'Arrastra para cambiar el alto (B)');
-  knobs += knob(fmX, mountY - 22, 'mx', 'x', fx + w * k / 2, 1, 1 / k, 'Arrastra para mover la montura (H)');
   if (hasHump) {
     knobs += knob(fmX + pw * k / 2, fy + ph * k / 2, 'pw', 'x', fmX, 1, 2 / k, 'Arrastra para cambiar el ancho del visor (F)');
     knobs += knob(fmX - pw * k / 2 - 10, fBodyTop, 'ph', 'y', fy, 1, 1 / k, 'Arrastra para cambiar el alto del visor (G)');
@@ -200,7 +212,7 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
 
   // ---- vista desde arriba (la trasera arriba, el frontal y el objetivo hacia abajo) ----
   const tx = fx;
-  const ty = fy + h * k + 104;
+  const ty = fy + h * k + 104 + wheelOut * k;
   const back = ty, frontFace = ty + bd * k;
   const tmX = tx + (w / 2 + mx) * k;
   let top = `<text class="view-title" x="${n(tx + w * k / 2)}" y="${n(ty - 38)}">Vista desde arriba</text>`;
@@ -227,7 +239,7 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
   const Xf = (x) => fx + (w / 2 + x) * k; // vista frontal
   const Xt = (x) => tx + (w / 2 + x) * k; // vista desde arriba
   const Ab = (key, i) => ({ edit: `a${i}.${key}`, label: `${ACCESSORY_TYPES[acc[i].t].name}: ${ACC_LABELS[key]}`, active: focus === `a${i}.${key}` });
-  let accF = '', accT = '', accDims = '', accKnobs = '';
+  let accF = '', accT = '', accDims = '', accKnobs = '', accBack = '';
   for (const { a, i } of tops) {
     const isSel = sel === i;
     const cls = `part acc acc-${a.t}${isSel ? ' is-selected' : ''}`;
@@ -259,6 +271,27 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
     accKnobs += knob(x0 + wk, yb - hk / 2, `a${i}.w`, 'x', Xf(a.x), 1, 2 / k, 'Arrastra para cambiar el ancho');
     accKnobs += knob(Xf(a.x), yb - hk, `a${i}.h`, 'y', yb, -1, 1 / k, 'Arrastra para cambiar cuánto sobresale');
     accKnobs += knob(Xt(a.x), cy, `a${i}.y`, 'y', back, 1, 1 / k, 'Arrastra para moverlo hacia delante o hacia atrás');
+  }
+  for (const { a, i } of wheels) {
+    // rueda trasera: de frente se ve en trazo discontinuo (está detrás); desde arriba, sobresale de la trasera
+    const isSel = sel === i;
+    const cls = `part acc acc-wheel${isSel ? ' is-selected' : ''}`;
+    const wk = a.w * k, hk = a.h * k;
+    const cxF = Xf(a.x), cyF = fy + (h - a.z) * k;
+    accBack += `<g data-acc="${i}" data-view="f" class="acc-g"><title>Rueda trasera: arrástrala para moverla</title><circle class="${cls} behind" cx="${n(cxF)}" cy="${n(cyF)}" r="${n(wk / 2)}"/><circle class="knurl" cx="${n(cxF)}" cy="${n(cyF)}" r="${n(Math.max(1, wk / 2 - 3))}"/></g>`;
+    accT += `<g data-acc="${i}" data-view="t" class="acc-g"><title>Rueda trasera: arrástrala a los lados</title><rect class="${cls}" x="${n(Xt(a.x) - wk / 2)}" y="${n(back - hk)}" width="${n(wk)}" height="${n(hk + 1)}" rx="1.5"/>`;
+    for (let gx = Xt(a.x) - wk / 2 + 3; gx < Xt(a.x) + wk / 2 - 2; gx += 3) accT += `<line class="knurl" x1="${n(gx)}" y1="${n(back - hk + 1.5)}" x2="${n(gx)}" y2="${n(back - 1)}"/>`;
+    accT += '</g>';
+    if (!isSel) continue;
+    accDims += dim(cxF - wk / 2, cyF - wk / 2, cxF + wk / 2, cyF - wk / 2, -12, f1(a.w), Ab('w', i));
+    const zx = cxF + wk / 2 + 6;
+    accDims += dim(zx, fy + h * k, zx, cyF, 8, f1(a.z), Ab('z', i));
+    const sideX = a.from === 'left' ? fx : a.from === 'right' ? fx + w * k : fx + w * k / 2;
+    const edgeX = a.from === 'left' ? cxF - wk / 2 : a.from === 'right' ? cxF + wk / 2 : cxF;
+    accDims += dim(sideX, fy + h * k, edgeX, fy + h * k, 40, a.from === 'center' ? `${f1(a.e)} del centro` : f1(a.e), Ab('e', i));
+    accDims += dim(Xt(a.x) + wk / 2, back - hk, Xt(a.x) + wk / 2, back, 10, f1(a.h), Ab('h', i));
+    accKnobs += knob(cxF + wk / 2, cyF, `a${i}.w`, 'x', cxF, 1, 2 / k, 'Arrastra para cambiar el diámetro');
+    accKnobs += knob(Xt(a.x), back - hk, `a${i}.h`, 'y', back, -1, 1 / k, 'Arrastra para cambiar cuánto sobresale por detrás');
   }
   for (const { a, i } of straps) {
     const isSel = sel === i;
@@ -296,7 +329,7 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
     accKnobs += knob(outT + ok / 2, cy + wk / 2, `a${i}.w`, 'y', cy, 1, 2 / k, 'Arrastra para cambiar el ancho de la tira');
   }
   const vb = vbFixed ?? [w * k + 170 + 2 * so + 2 * 44, ty + depthTotal * k + 50];
-  return { svg: `<svg class="plan" viewBox="${viewBox(vb)}" role="img" aria-label="Plano de la cámara">${accF}${front}${top}${accT}${accDims}${knobs}${accKnobs}</svg>`, k, vb };
+  return { svg: `<svg class="plan" viewBox="${viewBox(vb)}" role="img" aria-label="Plano de la cámara">${accF}${front}${accBack}${top}${accT}${accDims}${knobs}${accKnobs}</svg>`, k, vb };
 }
 
 /** Icono pequeño de un tipo de cámara (vista frontal con sus medidas de partida). */
@@ -309,9 +342,9 @@ export function cameraIcon(s) {
   let out = `<rect class="part" x="${n(x)}" y="${n(top)}" width="${n(s.w * k)}" height="${n(s.h * k - ph)}" rx="${n(Math.min(6, s.r * k))}"/>`;
   if (s.gw > 0 && s.gd > s.bd) out += `<rect class="part grip" x="${n(x)}" y="${n(top)}" width="${n(s.gw * k)}" height="${n(s.h * k - ph)}" rx="${n(Math.min(6, s.r * k))}"/>`;
   if (ph > 0) out += `<rect class="part" x="${n(mX - s.pw * k / 2)}" y="${n(y)}" width="${n(s.pw * k)}" height="${n(ph + 3)}" rx="2"/>`;
-  out += `<circle class="mount" cx="${n(mX)}" cy="${n(top + (s.h * k - ph) / 2)}" r="${n(Math.min(s.h * 0.55, s.w * 0.45) * k / 2)}"/>`;
+  out += `<circle class="mount" cx="${n(mX)}" cy="${n(y + (s.h - mountHeight(s)) * k)}" r="${n(Math.min(s.h * 0.55, s.w * 0.45) * k / 2)}"/>`;
   for (const a of cameraAccessories(s)) {
-    if (a.t === 'strap') continue;
+    if (a.t === 'strap' || a.t === 'wheel') continue;
     const yb = y + (s.h - accessoryBase(s, a)) * k;
     out += `<rect class="part" x="${n(x + (s.w / 2 + a.x - a.w / 2) * k)}" y="${n(yb - a.h * k)}" width="${n(a.w * k)}" height="${n(a.h * k + 1)}" rx="1"/>`;
   }

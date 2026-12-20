@@ -596,6 +596,9 @@ body[data-cmode='photo'] .editor-pane, body[data-cmode='hdd'] .editor-pane { bac
 .ws-label { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: #8d949e; margin: 2px 0 -2px; }
 .plan .acc { fill: #e4e7eb; stroke: #4a4f57; stroke-width: 1.1; }
 .plan .acc-strap { fill: #d8c3a5; }
+.plan .acc-wheel { fill: #c9ccd1; }
+.plan .behind { stroke-dasharray: 3 2; fill-opacity: 0.55; }
+.plan circle.mount { cursor: move; }
 .plan .lug { fill: #b8bec7; stroke: #4a4f57; stroke-width: 1; }
 .plan .knurl { stroke: #8a9099; stroke-width: 0.8; fill: none; }
 .plan .acc-g { cursor: grab; }
@@ -722,6 +725,8 @@ body:not([data-clight='true']) .when-custom-light { display: none; }
 .arrange-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; }
 .arrange-bar button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: 6px; padding: 3px 5px; cursor: pointer; color: var(--ink); font: inherit; }
 .arrange-bar button:hover { background: var(--soft); }
+.arrange-bar .ab-packer { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.arrange-bar .ab-rotate { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; cursor: pointer; }
 .arrange-bar .ab-pack { border-color: var(--accent); font-weight: 600; padding: 3px 8px; }
 .arrange-bar button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
 .arrange-bar button svg rect { fill: rgb(232 131 58 / 0.25); }

@@ -47,3 +47,14 @@ test('ocupar lo mínimo: a igualdad de celdas, conserva la forma de la caja', ()
   const res = packShapes(shapes, { ...DEFAULT_CUSTOM, cellsX: 1, cellsY: 2 });
   assert.deepEqual([res.cellsX, res.cellsY], [1, 2]);
 });
+
+test('ocupar lo mínimo: sin girar, ninguno cambia de giro', () => {
+  const opts = { ...DEFAULT_CUSTOM, cellsX: 6, cellsY: 6, clearance: 1 };
+  const disk = defaultHdd(HDD_CATALOG.find((x) => x.id === 'HDD-008b'));
+  const shapes = [[30, 30, 0], [200, 40, 90], [120, 140, 0]].map(([x, y, rot], i) => ({ id: `d${i}`, ...disk, orient: 'edge', x, y, rot, depth: 20 }));
+  const free = packShapes(shapes, opts, { wall: 3, rotate: true });
+  const fixed = packShapes(shapes, opts, { wall: 3, rotate: false });
+  assert.deepEqual(fixed.shapes.map((s) => s.rot), [0, 90, 0]);
+  // girando, cabe en menos celdas que sin girar (uno va cruzado)
+  assert.ok(free.cellsX * free.cellsY < fixed.cellsX * fixed.cellsY);
+});
