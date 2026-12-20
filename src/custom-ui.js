@@ -14,6 +14,7 @@ import { initPhotoDialog } from './photo-dialog.js';
 import { defaultHddDepth, hddSummary, hddAutoDepth, hddFootprint } from './core/hdd.js';
 import { initHddDialog } from './hdd-dialog.js';
 import { packShapes } from './core/pack.js';
+import { largestFreeRect } from './core/freespace.js';
 import { defaultCards, cardAutoDepth, cardSummary } from './core/cards.js';
 
 const isPhoto = (s) => s?.type === 'camera' || s?.type === 'lens';
@@ -161,6 +162,22 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     hint.textContent = now === before
       ? `Recolocados con ${fmt(wall)} mm de pared${spin}. La caja sigue en ${now} celdas: es lo mínimo para estos huecos.`
       : `Recolocados con ${fmt(wall)} mm de pared${spin}: la caja pasa de ${before} a ${now} celdas. Si no te gusta, deshaz con ⌘Z.`;
+  });
+
+  // un hueco nuevo con el mayor rectángulo que queda libre
+  $('#ed-fill').addEventListener('click', () => {
+    const hint = $('#editor-hint');
+    const wall = Math.max(0, parseFloat($('#ed-gap').value) || 0);
+    const r = largestFreeRect(C.shapes, C.opts, { wall });
+    if (!r) {
+      hint.textContent = `No queda sitio libre para otro hueco con ${fmt(wall)} mm de pared. Prueba con menos pared o una caja más grande.`;
+      return;
+    }
+    const d = customDimensions(C.opts);
+    const depth = Math.floor(d.maxDepth * 2) / 2;
+    const n = C.shapes.filter((s) => /^Espacio libre/.test(s.name || '')).length + 1;
+    editor.add({ type: 'rect', ...r, r: Math.min(2, r.w / 4, r.h / 4), depth, name: n > 1 ? `Espacio libre ${n}` : 'Espacio libre' });
+    hint.textContent = `Hueco de ${fmt(r.w)} × ${fmt(r.h)} mm en el espacio libre, con ${fmt(wall)} mm de pared y todo el hondo (${fmt(depth)} mm). Cambia sus medidas a la derecha, o pulsa otra vez para aprovechar el siguiente espacio.`;
   });
 
   const setTool = (tool) => editor.setTool(tool);

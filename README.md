@@ -58,6 +58,7 @@ Generador web de piezas [Gridfinity](https://gridfinity.xyz) que funciona entero
   - Eliges cuántos discos iguales van en la caja: se colocan en fila con pared entre ellos y la caja crece sola, también en altura.
   - Cada disco enlaza con la ficha del fabricante. El catálogo sale de `data/catalogo_hdd_externos_2005_2026.md` y `data/catalogo_ssd_externos_2005_2026.md`; tras cambiarlo, `node scripts/build-hdd-catalog.mjs` regenera `src/core/hdd-catalog.js`.
 - Botón **«Ocupar lo mínimo»** (en la barra de alinear): recoloca todos los huecos, girándolos 90° si ayuda (casilla «Girar», marcada por defecto; desmárcala para que conserven su giro), para que la caja necesite las menos celdas posibles con la pared que indiques entre ellos. Los huecos para el dedo pegados a un hueco se mueven con él. A igualdad de celdas conserva la forma de la caja.
+- Botón **«Aprovechar lo libre»** (en la misma barra): crea un hueco rectangular con el espacio más grande que queda libre en la caja, dejando la pared indicada con los demás huecos (mide hasta su contorno real, así que junto a un círculo aprovecha las esquinas). Sale con todo el hondo de la caja; púlsalo otra vez para el siguiente espacio libre.
 - **Tarjetas de memoria** (botón «+ Tarjetas», en los tres modos): SD (32 × 24 × 2,1 mm), microSD (15 × 11 × 1 mm), miniSD, CFexpress A y B / XQD y CompactFlash. Van **de pie en ranuras** (asoman lo justo para cogerlas con dos dedos) o **tumbadas** con una muesca para el dedo; eliges cuántas y la pared entre ellas. Las ranuras llevan su propia holgura (0,6 mm por lado por defecto, ajustable en el panel) en vez de la holgura general.
 - El peso se estima como lo imprime el laminador (paredes y 15 % de relleno), no como un bloque macizo.
 
@@ -86,6 +87,7 @@ npm run build    # versión estática en dist/
 | `src/core/hdd.js` | Discos externos (HDD y SSD): huella, profundidad y buscador |
 | `src/core/hdd-catalog.js` | Catálogo de discos (generado) |
 | `src/core/pack.js` | «Ocupar lo mínimo»: empaquetado de los huecos en la caja más pequeña |
+| `src/core/freespace.js` | «Aprovechar lo libre»: mayor rectángulo libre de la caja |
 | `src/core/cards.js` | Tarjetas de memoria: medidas, ranuras y profundidad |
 | `src/hdd-dialog.js` | Asistente de discos: catálogo y ficha |
 | `src/photo-plans.js` | Planos acotados en SVG |
