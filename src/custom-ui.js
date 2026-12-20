@@ -717,11 +717,23 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
         d: `<b>${fmt(d.depth)} mm</b><small>fondo · ${o.cellsY} celdas</small>`,
         h: `<b>${fmt(d.height, 1)} mm</b><small>alto${lip ? ` · ${fmt(top)} + ${fmt(lip)} de labio` : ''}</small>`,
       },
+      // al pulsar una cota se va a su campo en el panel
+      edit: { w: focusField('cellsX'), d: focusField('cellsY'), h: focusField('heightUnits') },
       holes: holeMeasures(shapes, o).map((m) => ({
         x: m.cx, y: m.cy, z: d.wallTop + 1,
         html: m.n ? `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>${m.n} ${m.n > 1 ? 'huecos' : 'hueco'} de ${fmt(m.w)} × ${fmt(m.h)} mm · ${fmt(m.depth)} mm de hondo</span>`
           : `${m.name ? `<b>${esc(m.name)}</b>` : ''}<span>hueco ${m.round ? `Ø ${fmt(m.w)}` : `${fmt(m.w)} × ${fmt(m.h)}`} mm · ${fmt(m.depth)} mm de hondo</span>${m.out > 0 ? `<span>sobresale ${fmt(m.out)} mm</span>` : ''}`,
       })),
+    };
+  }
+
+  function focusField(name) {
+    return () => {
+      const input = document.querySelector(`[data-copt="${name}"]`);
+      if (!input) return;
+      input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      input.focus({ preventScroll: true });
+      input.select();
     };
   }
 
