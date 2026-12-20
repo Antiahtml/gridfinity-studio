@@ -9,7 +9,7 @@ import { PITCH, HEIGHT_UNIT, BIN_CLEARANCE, BIN_CORNER_RADIUS, BIN_FOOT_HEIGHT, 
 import { buildBin, binDimensions, DEFAULT_BIN } from './bin.js';
 import {
   photoParts, PHOTO_TYPES, ORIENTATIONS, CAMERA_TYPES, LENS_TYPES, lensSections, lensSteps, withLensTotals, cameraAccessories,
-  usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES, mountHeight, photoDeepParts,
+  usesSaddles, lensSaddles, lensStops, stopEnds, accessoryBase, ACCESSORY_TYPES, mountHeight, photoDeepParts, bodyBulges, hasBulge, frontRecess, cameraLensSections, setCameraLens,
 } from './photo.js';
 import { hddParts, sanitizeHdd, hddFootprint, hddDims } from './hdd.js';
 import { cardParts, cardGhostParts, cardCell, sanitizeCards } from './cards.js';
@@ -137,10 +137,11 @@ function localParts(s, quality) {
   if (s.type === 'circle' || s.type === 'finger') return [circlePts(s.d, quality)];
   if (isPreset(s)) {
     return (s.type === 'hdd' ? hddParts(s) : s.type === 'cards' ? cardParts(s) : photoParts(s))
-      .filter((p) => (p.kind === 'circle' ? p.d > 0.1 : p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1))
+      .filter((p) => (p.kind === 'circle' ? p.d > 0.1 : p.kind === 'poly' ? p.pts.length >= 3 : p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1))
       .map((p) => (p.kind === 'circle'
         ? circlePts(p.d, quality).map(([x, y]) => [x + p.cx, y + p.cy])
-        : boundsRect(p.x0, p.y0, p.x1, p.y1, p.r, quality)));
+        : p.kind === 'poly' ? p.pts.map(([x, y]) => [x, y])
+          : boundsRect(p.x0, p.y0, p.x1, p.y1, p.r, quality)));
   }
   return [(s.points ?? []).map(([x, y]) => [x, y])];
 }
@@ -402,6 +403,13 @@ export function sanitizeDesign(data) {
         // altura de la montura: solo si se indicó (si no, va en el centro del cuerpo)
         const my = NUM(s.my, 0, 600);
         if (my !== null) out.my = my;
+        // abombados del cuerpo: solo si los tiene
+        for (const k of ['cf', 'cb', 'cl', 'cr', 'ct']) { const v = NUM(s[k], 0, 300); if (v) out[k] = v; }
+        // objetivo montado por tramos (I y J salen de ellos)
+        if (Array.isArray(s.lsec) && s.lsec.length) {
+          const secs = s.lsec.slice(0, 12).map((x) => ({ d: NUM(x?.d, 1, 400) ?? 60, len: NUM(x?.len, 0.5, 600) ?? 10 }));
+          setCameraLens(out, secs, typeof s.lensName === 'string' ? s.lensName : '');
+        }
         out.acc = cameraAccessories({ ...out, acc: s.acc });
       }
     } else {
@@ -483,10 +491,17 @@ function cameraGhostParts(s) {
   const r = Math.min(pos(s.r), bd / 2 - 0.05, (h - ph) / 2 - 0.05, 6);
   const mx = Math.max(-w / 2, Math.min(w / 2, Number(s.mx) || 0));
   const body = h - ph;
-  const parts = [{ kind: 'box', x: 0, y: 0, z: body / 2, sx: w, sy: bd, sz: body, r: Math.max(0, r) }];
+  const bulge = bodyBulges(s);
+  const parts = [{ kind: 'box', x: 0, y: 0, z: body / 2, sx: w, sy: bd, sz: body, r: Math.max(0, r), ...(hasBulge(bulge) ? { bulge } : {}) }];
   if (ph > 0 && pw > 0) parts.push({ kind: 'box', x: mx, y: 0, z: body + ph / 2, sx: pw, sy: bd * 0.85, sz: ph, r: Math.min(3, pw / 4, ph / 2 - 0.05) });
   if (gd > bd && gw > 0) parts.push({ kind: 'box', x: -w / 2 + gw / 2, y: bd / 2 - gd / 2, z: body / 2, sx: gw, sy: gd, sz: body, r: Math.max(0, Math.min(r * 1.5, gw / 2 - 0.05, 8)) });
-  if (ld > 0 && ll > 0) parts.push({ kind: 'cyl', axis: 'y', x: mx, y: -bd / 2 - ll / 2, z: mountHeight(s), d: ld, len: ll });
+  if (ld > 0 && ll > 0) {
+    let yFace = -bd / 2 + frontRecess(s, mx);
+    for (const sec of cameraLensSections(s)) {
+      parts.push({ kind: 'cyl', axis: 'y', x: mx, y: yFace - sec.len / 2, z: mountHeight(s), d: sec.d, len: sec.len });
+      yFace -= sec.len;
+    }
+  }
   for (const a of cameraAccessories(s)) {
     const y = bd / 2 - a.y; // desde la trasera
     if (a.t === 'strap') {
@@ -509,7 +524,9 @@ function cameraGhostParts(s) {
   const swapAxis = { x: 'x', y: 'z', z: 'y' };
   return parts.map((p) => {
     const q = { ...p, x: p.x, y: p.z - h / 2, z: bd / 2 - p.y };
-    if (p.kind === 'box') Object.assign(q, { sy: p.sz, sz: p.sy });
+    // el cuerpo abombado se dibuja de pie y el visor lo tumba (lying)
+    if (p.kind === 'box' && p.bulge) q.lying = true;
+    else if (p.kind === 'box') Object.assign(q, { sy: p.sz, sz: p.sy });
     else q.axis = swapAxis[p.axis];
     return q;
   });

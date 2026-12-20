@@ -350,6 +350,12 @@ button.ghost:hover { border-color: var(--accent); color: var(--accent-ink); }
 .shape-props .row.three { grid-template-columns: 1fr 1fr 0.9fr; }
 .shape-warn { color: #9a5b00; font-size: 12px; margin: 10px 0 0; }
 .shape-warn:empty { display: none; }
+.depth-max { font-size: 12px; color: var(--muted, #666); margin: -4px 0 10px; line-height: 1.45; }
+.depth-max:empty { display: none; }
+.depth-max b { color: var(--text, #222); }
+.depth-max.is-over { color: #b3261e; }
+.depth-max.is-over b { color: #b3261e; }
+.depth-max .link-btn { margin-left: 4px; }
 .shape-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .shape-list button {
   width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
@@ -597,6 +603,7 @@ body[data-cmode='photo'] .editor-pane, body[data-cmode='hdd'] .editor-pane { bac
 .plan .acc { fill: #e4e7eb; stroke: #4a4f57; stroke-width: 1.1; }
 .plan .acc-strap { fill: #d8c3a5; }
 .plan .acc-wheel { fill: #c9ccd1; }
+.plan .bulge-box { fill: none; stroke: #8a9099; stroke-width: 0.8; stroke-dasharray: 3 3; pointer-events: none; }
 .plan .behind { stroke-dasharray: 3 2; fill-opacity: 0.55; }
 .plan circle.mount { cursor: move; }
 .plan .lug { fill: #b8bec7; stroke: #4a4f57; stroke-width: 1; }
@@ -623,6 +630,15 @@ body[data-cmode='photo'] .editor-pane, body[data-cmode='hdd'] .editor-pane { bac
 .acc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .acc-grid .plan-field span:first-child { font-size: 11.5px; }
 .acc-help { margin: 0; font-size: 11.5px; color: var(--muted); }
+.lsec-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.lsec-list li { display: grid; grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr) 22px; gap: 6px; align-items: center; border-radius: 8px; padding: 2px 4px; }
+.lsec-list .lsec-head { font-size: 11px; color: var(--muted); padding-bottom: 0; }
+.lsec-list .input { min-width: 0; }
+.lsec-list li.is-sel { background: rgb(232 131 58 / 0.12); }
+.lsec-list .lsec-n { font-size: 11.5px; color: var(--muted); }
+.lsec-list .input input { width: 100%; min-width: 0; }
+.ws-lens select { width: 100%; }
+.ws-lens .small-btn { margin-bottom: 8px; }
 .seg.small { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg.small button { border: 0; background: #fff; padding: 6px 4px; font-size: 12px; cursor: pointer; color: var(--ink); }
 .seg.small button + button { border-left: 1px solid var(--line); }

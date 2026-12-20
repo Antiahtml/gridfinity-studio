@@ -73,3 +73,62 @@ test('posición del objetivo por las distancias de su borde a los lados (pie de 
   setLensGap(s, 'gt', 0);
   assert.equal(lensGaps(s).gb, 25);
 });
+
+test('cuerpo abombado: las medidas siguen siendo las máximas y el hueco se ciñe a la curva', async () => {
+  const { bulgedOutline, bodyBulges } = await import('../src/core/photo.js');
+  // un contorno abombado no pasa de w × d y toca el máximo en el centro de cada cara
+  const pts = bulgedOutline(120, 40, 3, { f: 6, b: 4, l: 10, r: 10 });
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  assert.ok(Math.abs(Math.min(...ys) + 20) < 1e-6 && Math.abs(Math.max(...ys) - 20) < 1e-6);
+  assert.ok(Math.abs(Math.min(...xs) + 60) < 0.01 && Math.abs(Math.max(...xs) - 60) < 0.01);
+  // en la esquina, la cara delantera ha entrado
+  const nearCorner = pts.filter((p) => p[0] > 50 && p[1] < 0);
+  assert.ok(Math.min(...nearCorner.map((p) => p[1])) > -20 + 2);
+  // límites: no más del 45 % de la medida
+  assert.equal(bodyBulges({ w: 100, h: 60, bd: 20, cf: 50 }).f, 9);
+
+  const base = cam({ ld: 0, ll: 0, w: 120, bd: 40, r: 3 });
+  const round = { ...base, cf: 6, cb: 4, cl: 10, cr: 10 };
+  const b0 = shapeBounds(base), b1 = shapeBounds(round);
+  assert.ok(Math.abs((b1.x1 - b1.x0) - (b0.x1 - b0.x0)) < 0.05 && Math.abs((b1.y1 - b1.y0) - (b0.y1 - b0.y0)) < 0.05);
+  const opts = { ...DEFAULT_CUSTOM, cellsX: 4, cellsY: 2, heightUnits: 8, clearance: 1 };
+  const { manifold: flat } = buildCustomBin(wasm, opts, [base]);
+  const { manifold: bulged } = buildCustomBin(wasm, opts, [round]);
+  assert.ok(bulged.volume() > flat.volume() + 500, 'el hueco abombado quita menos plástico');
+  flat.delete();
+  bulged.delete();
+  // se guarda (y si es 0, no aparece)
+  const [a] = sanitizeDesign(designFile({ name: 'x', opts, shapes: [round], mode: 'photo' })).shapes;
+  assert.deepEqual([a.cf, a.cb, a.cl, a.cr, a.ct], [6, 4, 10, 10, undefined]);
+  // en 3D va el cuerpo abombado; tumbada, marcado para girarlo
+  const [g] = presetGhosts([round], opts);
+  assert.deepEqual(g.parts[0].bulge, { f: 6, b: 4, l: 10, r: 10, t: 0 });
+  const [gl] = presetGhosts([{ ...round, orient: 'horizontal', ct: 5 }], opts);
+  assert.equal(gl.parts[0].lying, true);
+});
+
+test('objetivo montado por tramos: huella, 3D y guardado', async () => {
+  const { setCameraLens, cameraLensSections, photoSummary } = await import('../src/core/photo.js');
+  const s = cam({ ld: 0, ll: 0, mx: 0 });
+  setCameraLens(s, [{ d: 62, len: 10 }, { d: 80, len: 70 }, { d: 86, len: 40 }], '24-70');
+  assert.equal(s.ld, 86);
+  assert.equal(s.ll, 120);
+  assert.equal(cameraLensSections(s).length, 3);
+  assert.match(photoSummary(s), /«24-70» Ø 86 \(3 tramos\)/);
+  // de pie, la huella llega 120 mm por delante y cada tramo tiene su ancho
+  const b = shapeBounds(s);
+  const b0 = shapeBounds(cam({ ld: 0, ll: 0 }));
+  assert.ok(Math.abs((b0.y0 - b.y0) - 120) < 0.05);
+  // en 3D, un cilindro por tramo
+  const opts = { ...DEFAULT_CUSTOM, cellsX: 5, cellsY: 5, heightUnits: 8 };
+  const [g] = presetGhosts([s], opts);
+  assert.deepEqual(g.parts.filter((p) => p.kind === 'cyl' && p.axis === 'y').map((p) => p.d), [62, 80, 86]);
+  // se guarda, con I y J a juego
+  const [a] = sanitizeDesign(designFile({ name: 'x', opts, shapes: [{ ...s, ld: 1, ll: 1 }], mode: 'photo' })).shapes;
+  assert.deepEqual(a.lsec, [{ d: 62, len: 10 }, { d: 80, len: 70 }, { d: 86, len: 40 }]);
+  assert.equal(a.ld, 86);
+  assert.equal(a.ll, 120);
+  assert.equal(a.lensName, '24-70');
+  // sin tramos, sigue el objetivo sencillo de siempre
+  assert.deepEqual(cameraLensSections(cam({ ld: 50, ll: 30 })), [{ d: 50, len: 30 }]);
+});

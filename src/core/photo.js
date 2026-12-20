@@ -84,6 +84,71 @@ export function setLensGap(s, key, v) {
 }
 
 /**
+ * Cuerpo abombado: muchas cámaras no son cajas rectas sino que sus caras se
+ * curvan. Las medidas A, B y C son siempre las máximas (las del pie de rey en
+ * lo más gordo) y cada abombado dice cuánto «entra» esa cara en sus extremos
+ * respecto a su centro. 0 = cara recta.
+ *   cf: cara delantera, cb: trasera, cl: lado izquierdo, cr: lado derecho
+ *       (se ven desde arriba)
+ *   ct: parte de arriba (se ve de frente: más baja en los extremos)
+ */
+export const BODY_BULGES = {
+  cf: { name: 'Delante', label: 'Abombado de la cara delantera', help: 'Cuánto menos fondo tiene la cámara en los extremos que en el centro, por delante.' },
+  cb: { name: 'Detrás', label: 'Abombado de la trasera', help: 'Lo mismo por detrás (la pantalla).' },
+  cl: { name: 'Izquierda', label: 'Abombado del lado izquierdo', help: 'Cuánto entra el lado izquierdo (el de la empuñadura) en las esquinas, visto desde arriba.' },
+  cr: { name: 'Derecha', label: 'Abombado del lado derecho', help: 'Lo mismo en el lado derecho.' },
+  ct: { name: 'Arriba', label: 'Abombado de la parte de arriba', help: 'Cuánto más baja es la cámara en los extremos que en el centro, vista de frente.' },
+};
+
+/** Abombados de una cámara, limitados para que el contorno no se cruce. */
+export function bodyBulges(s) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0), bd = Math.max(0, Number(s.bd) || 0);
+  const ph = Math.min(Math.max(0, Number(s.ph) || 0), h * 0.6);
+  const v = (k, lim) => Math.max(0, Math.min(Number(s[k]) || 0, lim));
+  return { f: v('cf', bd * 0.45), b: v('cb', bd * 0.45), l: v('cl', w * 0.45), r: v('cr', w * 0.45), t: v('ct', (h - ph) * 0.45) };
+}
+
+/** Cuánto queda la cara delantera por detrás de su punto más adelantado, a la altura x (del centro). */
+export function frontRecess(s, x) {
+  const w = Math.max(0, Number(s.w) || 0);
+  return w ? bodyBulges(s).f * Math.min(1, ((2 * x) / w) ** 2) : 0;
+}
+
+export const hasBulge = (b) => b.f > 0 || b.b > 0 || b.l > 0 || b.r > 0 || (b.t ?? 0) > 0;
+
+/**
+ * Contorno de un rectángulo redondeado de w × d centrado, con las caras
+ * abombadas: f (−y), b (+y), l (−x), r (+x). Cada cara es una parábola que
+ * llega a su medida máxima en el centro y entra `f`, `b`… en los extremos.
+ * Antihorario, en coordenadas locales.
+ */
+export function bulgedOutline(w, d, rad, { f = 0, b = 0, l = 0, r = 0 } = {}, n = 16) {
+  const rr = Math.max(0, Math.min(rad || 0, w / 2 - 0.01, d / 2 - 0.01));
+  const ax = w / 2 - rr, ay = d / 2 - rr;
+  const pts = [];
+  // cada esquina con su arco y, entre esquinas, el lado partido en n tramos (para poder curvarlo)
+  const corners = [[1, -1, -Math.PI / 2], [1, 1, 0], [-1, 1, Math.PI / 2], [-1, -1, Math.PI]];
+  for (let q = 0; q < 4; q++) {
+    const [sx, sy, a0] = corners[q];
+    const steps = rr > 0.01 ? 6 : 0;
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + (i / Math.max(1, steps)) * (Math.PI / 2);
+      pts.push(rr > 0.01 ? [sx * ax + rr * Math.cos(a), sy * ay + rr * Math.sin(a)] : [sx * w / 2, sy * d / 2]);
+    }
+    const [nx, ny] = corners[(q + 1) % 4];
+    const p0 = rr > 0.01 ? [sx * ax + rr * Math.cos(a0 + Math.PI / 2), sy * ay + rr * Math.sin(a0 + Math.PI / 2)] : [sx * w / 2, sy * d / 2];
+    const p1 = rr > 0.01 ? [nx * ax + rr * Math.cos(corners[(q + 1) % 4][2]), ny * ay + rr * Math.sin(corners[(q + 1) % 4][2])] : [nx * w / 2, ny * d / 2];
+    for (let i = 1; i < n; i++) pts.push([p0[0] + (p1[0] - p0[0]) * (i / n), p0[1] + (p1[1] - p0[1]) * (i / n)]);
+  }
+  if (!(f > 0 || b > 0 || l > 0 || r > 0)) return pts;
+  return pts.map(([x, y]) => {
+    const u = w ? (2 * x) / w : 0, v = d ? (2 * y) / d : 0;
+    const sy = y < 0 ? f : b, sx = x < 0 ? l : r;
+    return [x - Math.sign(x) * sx * v * v * Math.abs(u), y - Math.sign(y) * sy * u * u * Math.abs(v)];
+  });
+}
+
+/**
  * Altura de la montura: de la base de la cámara al centro del objetivo. Si no
  * se ha indicado, en el centro del cuerpo (sin el visor).
  */
@@ -273,6 +338,30 @@ export function lensSections(s) {
   return [{ d: Math.max(0, Number(s.d) || 0), len: Math.max(0, Number(s.len) || 0) }];
 }
 
+/**
+ * Tramos del objetivo montado en una cámara, de la montura hacia fuera. Si la
+ * cámara lleva tramos (lsec) se usan; si no, un solo tramo de I × J.
+ * @returns {{d:number, len:number}[]}
+ */
+export function cameraLensSections(s) {
+  if (Array.isArray(s.lsec) && s.lsec.length) {
+    return s.lsec.map((x) => ({ d: Math.max(0, Number(x?.d) || 0), len: Math.max(0, Number(x?.len) || 0) })).filter((x) => x.d > 0 && x.len > 0);
+  }
+  const ld = Math.max(0, Number(s.ld) || 0), ll = Math.max(0, Number(s.ll) || 0);
+  return ld > 0 && ll > 0 ? [{ d: ld, len: ll }] : [];
+}
+
+/** Pone a la cámara estos tramos de objetivo y deja I (Ø mayor) y J (largo total) a juego. */
+export function setCameraLens(s, secs, name) {
+  const clean = (secs ?? []).map((x) => ({ d: Math.max(1, Math.round((Number(x.d) || 0) * 10) / 10), len: Math.max(0.5, Math.round((Number(x.len) || 0) * 10) / 10) }));
+  if (!clean.length) { s.ld = 0; s.ll = 0; delete s.lsec; delete s.lensName; return s; }
+  s.lsec = clean;
+  s.ld = Math.max(...clean.map((x) => x.d));
+  s.ll = Math.round(clean.reduce((a, x) => a + x.len, 0) * 10) / 10;
+  if (name !== undefined) { if (name) s.lensName = String(name).slice(0, 40); else delete s.lensName; }
+  return s;
+}
+
 /** Rellena `d` (diámetro mayor) y `len` (largo total) a partir de los tramos. */
 export function withLensTotals(s) {
   const secs = lensSections(s);
@@ -393,7 +482,8 @@ export function photoSummary(s, fmt = (v) => String(v)) {
     return `Ø ${fmt(t.d)} × ${fmt(t.len)} mm${n > 1 ? ` · ${n} tramos` : ''} · ${o}${sup}`;
   }
   const kind = CAMERA_TYPES[s.kind]?.name ?? 'Cámara';
-  const lens = s.ld > 0 && s.ll > 0 ? ` + objetivo Ø ${fmt(s.ld)}` : '';
+  const nsec = cameraLensSections(s).length;
+  const lens = s.ld > 0 && s.ll > 0 ? ` + ${s.lensName ? `«${s.lensName}»` : 'objetivo'} Ø ${fmt(s.ld)}${nsec > 1 ? ` (${nsec} tramos)` : ''}` : '';
   const n = cameraAccessories(s).length;
   const extras = n ? ` · ${n} añadido${n > 1 ? 's' : ''}` : '';
   return `${kind} · ${fmt(s.w)} × ${fmt(s.h)} × ${fmt(Math.max(s.bd, s.gd || 0))} mm${lens}${extras} · ${o}`;
@@ -436,7 +526,13 @@ export function photoParts(s) {
     // sobre la montura; el objetivo mira hacia arriba y solo ocupa si es más ancho.
     const top = h / 2;
     const fmx = mx;
-    if (ph > 0 && pw > 0) {
+    const { t: bt } = bodyBulges(s);
+    if (bt > 0) {
+      // la parte de arriba curvada: solo se curva esa cara (la base queda plana)
+      const bh = h - ph;
+      parts.push({ kind: 'poly', pts: bulgedOutline(w, bh, r, { b: bt }).map(([x, y]) => [x, y - h / 2 + bh / 2]) });
+      if (ph > 0 && pw > 0) parts.push({ kind: 'rect', x0: fmx - pw / 2, y0: top - ph - r - bt, x1: fmx + pw / 2, y1: top, r: Math.min(r, 4) });
+    } else if (ph > 0 && pw > 0) {
       parts.push({ kind: 'rect', x0: -w / 2, y0: -h / 2, x1: w / 2, y1: top - ph, r });
       parts.push({ kind: 'rect', x0: fmx - pw / 2, y0: top - ph - r, x1: fmx + pw / 2, y1: top, r: Math.min(r, 4) });
     } else {
@@ -445,11 +541,23 @@ export function photoParts(s) {
     if (ld > 0) parts.push({ kind: 'circle', cx: fmx, cy: -h / 2 + mountHeight(s), d: ld });
     return parts.concat(accessoryParts(s, w, h, bd, r));
   }
-  parts.push({ kind: 'rect', x0: -w / 2, y0: -bd / 2, x1: w / 2, y1: bd / 2, r });
+  const bulge = bodyBulges(s);
+  if (bulge.f > 0 || bulge.b > 0 || bulge.l > 0 || bulge.r > 0) parts.push({ kind: 'poly', pts: bulgedOutline(w, bd, r, bulge) });
+  else parts.push({ kind: 'rect', x0: -w / 2, y0: -bd / 2, x1: w / 2, y1: bd / 2, r });
   // la empuñadura (a la izquierda vista de frente) sobresale hacia delante desde la trasera
   if (gd > bd && gw > 0) parts.push({ kind: 'rect', x0: -w / 2, y0: bd / 2 - gd, x1: -w / 2 + gw, y1: bd / 2, r });
   // objetivo montado, saliendo por delante
-  if (ld > 0 && ll > 0) parts.push({ kind: 'rect', x0: mx - ld / 2, y0: -bd / 2 - ll, x1: mx + ld / 2, y1: -bd / 2 + Math.min(r, bd / 2), r: Math.min(3, ld / 4) });
+  // (si la cara delantera se curva, entra hasta donde está la cara a esa altura)
+  const edge = w ? Math.min(1, (Math.max(Math.abs(mx - ld / 2), Math.abs(mx + ld / 2)) * 2 / w) ** 2) : 0;
+  if (ld > 0 && ll > 0) {
+    // cada tramo, de la montura hacia delante; el primero entra en el cuerpo
+    let yFace = -bd / 2 + frontRecess(s, mx);
+    cameraLensSections(s).forEach((sec, i) => {
+      const y1 = i === 0 ? -bd / 2 + bulge.f * edge + Math.min(r, bd / 2) : yFace + 0.01;
+      parts.push({ kind: 'rect', x0: mx - sec.d / 2, y0: yFace - sec.len, x1: mx + sec.d / 2, y1, r: Math.min(3, sec.d / 4) });
+      yFace -= sec.len;
+    });
+  }
   return parts.concat(accessoryParts(s, w, h, bd, r));
 }
 

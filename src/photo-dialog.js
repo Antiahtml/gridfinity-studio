@@ -4,7 +4,7 @@
 
 import {
   CAMERA_TYPES, LENS_TYPES, ACCESSORY_TYPES, newAccessory, cameraAccessories, accessoryEdge, defaultCamera, defaultLens, withLensTotals,
-  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds, mountHeight, lensGaps, setLensGap,
+  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds, mountHeight, lensGaps, setLensGap, BODY_BULGES, cameraLensSections, setCameraLens,
 } from './core/photo.js';
 import { lensPlan, cameraPlan, cameraIcon, lensIcon } from './photo-plans.js';
 import { hddIcon } from './hdd-dialog.js';
@@ -25,7 +25,7 @@ function saveGear(list) {
   localStorage.setItem(GEAR_KEY, JSON.stringify(list.slice(0, 200)));
 }
 
-const SHAPE_KEYS = ['type', 'kind', 'orient', 'w', 'h', 'bd', 'gd', 'gw', 'pw', 'ph', 'mx', 'my', 'ld', 'll', 'r', 'acc', 'sections', 'd', 'len', 'support', 'saddles', 'stops'];
+const SHAPE_KEYS = ['type', 'kind', 'orient', 'w', 'h', 'bd', 'gd', 'gw', 'pw', 'ph', 'mx', 'my', 'ld', 'll', 'r', 'cf', 'cb', 'cl', 'cr', 'ct', 'lsec', 'lensName', 'acc', 'sections', 'd', 'len', 'support', 'saddles', 'stops'];
 /** Solo las medidas del objeto (sin posición ni profundidad). */
 function gearShape(s) {
   return Object.fromEntries(SHAPE_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, structuredClone(s[k])]));
@@ -51,7 +51,7 @@ const ORIENT_CHOICES = {
  * @param {(shape:object)=>void} ctx.onAdd     añadir una forma nueva a la caja
  * @param {(id:string, shape:object)=>void} ctx.onUpdate  cambiar las medidas de una que ya está
  */
-export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
+export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDepth = () => Infinity, boxHeight = () => 0, designLenses = () => [] }) {
   const dialog = document.querySelector('#photo-dialog');
   const body = dialog.querySelector('.dialog-body');
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
@@ -234,7 +234,14 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
           <p class="ws-status" aria-live="polite"></p>
         </div>
         <aside class="ws-props">
-          ${isCam ? '<section class="ws-acc"></section>' : ''}
+          ${isCam ? '<section class="ws-lens"></section><section class="ws-acc"></section>' : ''}
+          ${isCam ? `<section class="ws-bulge">
+            <h3>Forma del cuerpo <small>abombado</small></h3>
+            <p class="acc-help">Si las caras de la cámara son curvas: cuánto <b>entra</b> cada cara en sus extremos respecto a su centro (A, B y C son siempre lo más gordo). 0 = recta.</p>
+            <div class="acc-grid">${Object.entries(BODY_BULGES).map(([k, b]) => `
+              <label class="plan-field" title="${b.help}"><span>${b.name}</span><span class="input"><input type="number" step="0.5" min="0" data-bulge="${k}" value="${Number(s[k]) || 0}" aria-label="${b.label}"/><em>mm</em></span></label>`).join('')}
+            </div>
+          </section>` : ''}
           <section>
             <h3>Cómo se guarda</h3>
             <div class="orient-cards stack">${orientHtml}</div>
@@ -243,6 +250,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
           <section>
             <label class="plan-field"><span>Profundidad del hueco</span>
               <span class="input"><input type="number" step="0.5" min="1" data-depth value="${s.depth}"/><em>mm</em></span></label>
+            <p class="depth-max" data-depth-max></p>
             <button type="button" class="link-btn" data-depth-auto hidden>Usar la recomendada</button>
           </section>
           <section class="ws-total"></section>
@@ -273,6 +281,8 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       const msd = /^sd(\d+)\.(at|t)$/.exec(key);
       if (msd) return Number(s.saddles?.[Number(msd[1])]?.[msd[2]]) || 0;
       if (key === 'my') return mountHeight(s);
+      const mls = /^ls(\d+)\.(d|len)$/.exec(key);
+      if (mls) return cameraLensSections(s)[Number(mls[1])]?.[mls[2]] ?? 0;
       if (['gl', 'gr', 'gb', 'gt'].includes(key)) return Math.round(lensGaps(s)[key] * 10) / 10;
       return Number(s[key]) || 0;
     }
@@ -301,19 +311,48 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       }
       if (key === 'my') { s.my = Math.max(0, Math.min(Number(s.h) || 0, r(v))); return; }
       if (['gl', 'gr', 'gb', 'gt'].includes(key)) { setLensGap(s, key, v); return; }
+      const mls = /^ls(\d+)\.(d|len)$/.exec(key);
+      if (mls) {
+        const secs = cameraLensSections(s);
+        const sec = secs[Number(mls[1])];
+        if (!sec) return;
+        keepLensGaps(() => { sec[mls[2]] = Math.max(mls[2] === 'd' ? 1 : 0.5, r(v)); setCameraLens(s, secs); });
+        return;
+      }
       if (key === 'ld') {
-        // al cambiar el diámetro, se quedan las distancias ya medidas a la izquierda y a la base
-        // (si el objetivo va centrado o a la altura por defecto, sigue así)
-        const g = lensGaps(s);
-        s.ld = Math.max(0, r(v));
-        if ((Number(s.mx) || 0) !== 0) setLensGap(s, 'gl', g.gl);
-        if (s.my !== undefined && s.my !== null && s.my !== '') setLensGap(s, 'gb', g.gb);
+        keepLensGaps(() => {
+          if (Array.isArray(s.lsec) && s.lsec.length) {
+            // por tramos: cambia el tramo más gordo
+            const secs = cameraLensSections(s);
+            const i = secs.reduce((best, x, j) => (x.d > secs[best].d ? j : best), 0);
+            secs[i].d = Math.max(1, r(v));
+            setCameraLens(s, secs);
+          } else s.ld = Math.max(0, r(v));
+        });
+        return;
+      }
+      if (key === 'll' && Array.isArray(s.lsec) && s.lsec.length) {
+        // por tramos: estira o encoge todos a la vez
+        const secs = cameraLensSections(s);
+        const f = Math.max(1, v) / (secs.reduce((a, x) => a + x.len, 0) || 1);
+        setCameraLens(s, secs.map((x) => ({ ...x, len: x.len * f })));
         return;
       }
       s[key] = key === 'mx' ? r(v) : Math.max(0, r(v));
     }
 
     function status(text) { $('.ws-status').textContent = text; }
+
+    /**
+     * Cambia el objetivo sin moverlo de donde se midió: se quedan las distancias
+     * a la izquierda y a la base (si va centrado o a la altura por defecto, sigue así).
+     */
+    function keepLensGaps(change) {
+      const g = lensGaps(s);
+      change();
+      if ((Number(s.mx) || 0) !== 0) setLensGap(s, 'gl', g.gl);
+      if (s.my !== undefined && s.my !== null && s.my !== '') setLensGap(s, 'gb', g.gb);
+    }
 
     function draw() {
       if (isCam && sel !== null && !s.acc[sel]) sel = null;
@@ -331,7 +370,11 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
         const on = { grip: s.gw > 0 && s.gd > s.bd, hump: s.pw > 0 && s.ph > 0, lens: s.ld > 0 && s.ll > 0 };
         for (const b of body.querySelectorAll('[data-toggle]')) b.setAttribute('aria-pressed', String(on[b.dataset.toggle]));
       }
-      if (isCam) renderAcc();
+      if (isCam) {
+        renderAcc();
+        renderLens();
+        for (const inp of body.querySelectorAll('[data-bulge]')) if (inp !== document.activeElement) inp.value = Number(s[inp.dataset.bulge]) || 0;
+      }
       $('[data-act="undo"]').disabled = hi <= 0;
       $('[data-act="redo"]').disabled = hi >= hist.length - 1;
       // resumen y profundidad
@@ -345,6 +388,87 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
         if (document.activeElement !== d) d.value = s.depth;
       }
       $('[data-depth-auto]').hidden = !depthTouched;
+      // lo que cabe con la altura que tiene ahora la caja (si se pasa, la caja crece sola)
+      const max = Math.floor(maxDepth() * 10) / 10;
+      const dm = $('[data-depth-max]');
+      if (Number.isFinite(max)) {
+        const over = s.depth > max + 1e-6;
+        dm.classList.toggle('is-over', over);
+        dm.innerHTML = over
+          ? `Con ${fmt(boxHeight())} mm de altura de caja caben <b>${fmt(max)} mm</b>: al añadirlo, la caja subirá sola.`
+          : `Máximo con ${fmt(boxHeight())} mm de altura de caja: <b>${fmt(max)} mm</b>.`;
+      }
+    }
+
+    // ---- objetivo montado: por tramos, o uno ya creado ----
+    function lensChoices() {
+      const out = [];
+      const add = (group, name, shape) => {
+        const secs = lensSections(shape).filter((x) => x.d > 0 && x.len > 0);
+        if (secs.length) out.push({ group, name, secs });
+      };
+      for (const g of loadGear()) if (g.shape?.type === 'lens') add('Tu equipo', g.name, g.shape);
+      for (const l of designLenses()) add('En esta caja', l.name || 'Objetivo', l);
+      for (const t of Object.values(LENS_TYPES)) add('Tipos', `${t.name} (${t.examples})`, { sections: t.sections.map(([d, len]) => ({ d, len })) });
+      return out;
+    }
+    function renderLens() {
+      const box = $('.ws-lens');
+      if (box.contains(document.activeElement) && document.activeElement.matches('input')) {
+        for (const inp of box.querySelectorAll('[data-lsec-f]')) if (inp !== document.activeElement) inp.value = getVal(inp.dataset.lsecF);
+        return;
+      }
+      const secs = cameraLensSections(s);
+      const choices = lensChoices();
+      const groups = [...new Set(choices.map((c) => c.group))];
+      const picker = `<label class="plan-field"><span>${secs.length ? 'Cambiar por un objetivo ya creado' : 'Ponerle un objetivo ya creado'}</span>
+        <select data-lens-pick><option value="">Elige…</option>${groups.map((g) => `<optgroup label="${esc(g)}">${choices.map((c, i) => (c.group === g ? `<option value="${i}">${esc(c.name)} · Ø ${fmt(Math.max(...c.secs.map((x) => x.d)))} × ${fmt(c.secs.reduce((a, x) => a + x.len, 0))}</option>` : '')).join('')}</optgroup>`).join('')}</select></label>`;
+      const rows = secs.map((sec, i) => `
+        <li class="${focus?.startsWith(`ls${i}.`) ? 'is-sel' : ''}"><span class="lsec-n">${i === 0 ? 'Montura' : i === secs.length - 1 ? 'Frontal' : i + 1}</span>
+          <span class="input"><input type="number" step="0.5" min="1" data-lsec-f="ls${i}.d" value="${sec.d}" aria-label="Diámetro del tramo ${i + 1}"/></span>
+          <span class="input"><input type="number" step="0.5" min="0.5" data-lsec-f="ls${i}.len" value="${sec.len}" aria-label="Largo del tramo ${i + 1}"/></span>
+          <button type="button" class="acc-del" data-lsec-del="${i}" aria-label="Quitar el tramo ${i + 1}" ${secs.length < 2 ? 'disabled' : ''}>×</button></li>`).join('');
+      box.innerHTML = `<h3>Objetivo montado ${s.lensName ? `<small>${esc(s.lensName)}</small>` : ''}</h3>
+        ${secs.length ? `<p class="acc-help">Por tramos, de la montura hacia delante (diámetro y largo de cada uno), como en un objetivo suelto.</p>
+          <ul class="lsec-list"><li class="lsec-head"><span></span><span>Ø mm</span><span>Largo mm</span><span></span></li>${rows}</ul>
+          <button type="button" class="small-btn" data-lsec-add>+ Tramo</button>` : '<p class="acc-help">Sin objetivo puesto. Usa el botón del objetivo en la barra para uno sencillo, o elige uno ya creado:</p>'}
+        ${picker}`;
+      for (const inp of box.querySelectorAll('[data-lsec-f]')) {
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value);
+          if (Number.isFinite(v) && v > 0) { setVal(inp.dataset.lsecF, v); draw(); }
+        });
+        inp.addEventListener('change', () => { record(); draw(); });
+        inp.addEventListener('focus', () => { focus = inp.dataset.lsecF; draw(); });
+      }
+      for (const b of box.querySelectorAll('[data-lsec-del]')) {
+        b.addEventListener('click', () => {
+          const all = cameraLensSections(s);
+          if (all.length < 2) return;
+          all.splice(Number(b.dataset.lsecDel), 1);
+          keepLensGaps(() => setCameraLens(s, all));
+          record();
+          draw();
+        });
+      }
+      box.querySelector('[data-lsec-add]')?.addEventListener('click', () => {
+        const all = cameraLensSections(s);
+        const last = all[all.length - 1] ?? { d: 60, len: 20 };
+        all.push({ d: last.d, len: 20 });
+        keepLensGaps(() => setCameraLens(s, all));
+        record();
+        draw();
+        box.querySelector(`[data-lsec-f="ls${all.length - 1}.d"]`)?.focus();
+        status('Tramo añadido al frontal: escribe su diámetro y su largo.');
+      });
+      box.querySelector('[data-lens-pick]').addEventListener('change', (e) => {
+        const c = choices[Number(e.target.value)];
+        if (!c) return;
+        keepLensGaps(() => setCameraLens(s, structuredClone(c.secs), c.group === 'Tipos' ? '' : c.name));
+        record();
+        draw();
+        status(`Objetivo puesto: ${c.name}. Ajusta sus tramos si hace falta.`);
+      });
     }
 
     // ---- panel de añadidos (como capas) ----
@@ -562,7 +686,11 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
         const on = b.getAttribute('aria-pressed') === 'true';
         if (b.dataset.toggle === 'grip') Object.assign(s, on ? { gd: 0, gw: 0 } : { gd: Math.max(base.gd || 0, s.bd + 20), gw: base.gw || 30 });
         if (b.dataset.toggle === 'hump') Object.assign(s, on ? { pw: 0, ph: 0 } : { pw: base.pw || Math.round(s.w * 0.4), ph: base.ph || 18 });
-        if (b.dataset.toggle === 'lens') Object.assign(s, on ? { ld: 0, ll: 0 } : { ld: Math.round(Math.min(s.h * 0.75, 72)), ll: 60 });
+        if (b.dataset.toggle === 'lens') {
+          delete s.lsec;
+          delete s.lensName;
+          Object.assign(s, on ? { ld: 0, ll: 0 } : { ld: Math.round(Math.min(s.h * 0.75, 72)), ll: 60 });
+        }
         record();
         draw();
         if (!on) status(`${b.title} añadido: ajusta sus medidas en el plano.`);
@@ -786,6 +914,16 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd }) {
       if (Number.isFinite(v) && v > 0) { s.depth = v; depthTouched = true; draw(); }
     });
     $('[data-depth-auto]').addEventListener('click', () => { depthTouched = false; draw(); });
+    for (const inp of body.querySelectorAll('[data-bulge]')) {
+      const key = inp.dataset.bulge;
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        if (Number.isFinite(v)) { s[key] = Math.max(0, Math.round(v * 10) / 10); draw(); }
+      });
+      inp.addEventListener('change', () => { record(); draw(); });
+      inp.addEventListener('focus', () => { focus = key; draw(); status(BODY_BULGES[key].help); });
+      inp.addEventListener('blur', () => { if (focus === key) { focus = null; draw(); } });
+    }
 
     $('[data-done]').addEventListener('click', () => {
       if (editing) closeEdit(true);

@@ -343,6 +343,9 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
 
   const dialog = initPhotoDialog({
     fmt,
+    maxDepth: () => customDimensions(C.opts).maxDepth,
+    boxHeight: () => C.opts.heightUnits * HEIGHT_UNIT,
+    designLenses: () => C.shapes.filter((x) => x.type === 'lens'),
     onChoose: (mode) => setMode(mode),
     onHdd: () => hddDialog.catalog(),
     onAdd: (shape) => addPhoto(shape),
@@ -444,6 +447,7 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
       const v = values[el.dataset.prop];
       el.value = typeof v === 'number' ? Math.round(v * 100) / 100 : v ?? '';
     }
+    renderDepthMax(s);
     const w = validateShapes([s], C.opts);
     $('#shape-warn').textContent = w.map((x) => x.text).join(' ');
     if (isPhoto(s)) $('#photo-summary').textContent = photoSummary(s, fmt);
@@ -456,6 +460,51 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
     $('#shape-stops').hidden = !usesSaddles(s);
     for (const cb of propsBox.querySelectorAll('[data-stop]')) cb.checked = stopEnds(s)[cb.dataset.stop];
   }
+
+  /** Altura de caja (en unidades) que hace falta para un hueco de esa profundidad. */
+  function unitsForDepth(depth) {
+    for (let u = C.opts.heightUnits; u <= 30; u++) if (customDimensions({ ...C.opts, heightUnits: u }).maxDepth >= depth - 1e-6) return u;
+    return null;
+  }
+
+  /** Bajo la profundidad: lo máximo que permite la altura de la caja, y qué hacer si se pasa. */
+  function renderDepthMax(s) {
+    const box = $('#shape-depth-max');
+    const d = customDimensions(C.opts);
+    const max = Math.floor(d.maxDepth * 10) / 10;
+    const height = C.opts.heightUnits * HEIGHT_UNIT;
+    const over = s.depth > d.maxDepth + 1e-6;
+    box.classList.toggle('is-over', over);
+    if (over) {
+      const u = unitsForDepth(s.depth);
+      box.innerHTML = `Pasa del máximo: con ${fmt(height)} mm de altura de caja caben <b>${fmt(max)} mm</b> de hondo.`
+        + (u ? ` <button type="button" class="link-btn" data-depth-act="raise" data-units="${u}">Subir la caja a ${fmt(u * HEIGHT_UNIT)} mm</button>` : '')
+        + ` <button type="button" class="link-btn" data-depth-act="max">Bajar a ${fmt(max)} mm</button>`;
+    } else {
+      const canMax = !isAutoDepth(s) && s.depth < max - 0.05;
+      box.innerHTML = `Máximo con ${fmt(height)} mm de altura de caja: <b>${fmt(max)} mm</b>.`
+        + (canMax ? ` <button type="button" class="link-btn" data-depth-act="max">Usar el máximo</button>` : '');
+    }
+  }
+
+  propsBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-depth-act]');
+    const s = C.shapes.find((x) => x.id === selected);
+    if (!b || !s) return;
+    if (b.dataset.depthAct === 'max') {
+      const max = Math.floor(customDimensions(C.opts).maxDepth * 10) / 10;
+      editor.update(s.id, { depth: max, ...(isPreset(s) ? { autoDepth: false } : {}) });
+      $('#editor-hint').textContent = `«${s.name || SHAPE_TYPES[s.type]}» ahora tiene ${fmt(max)} mm de hondo, lo máximo con esta altura de caja.`;
+    } else {
+      C.opts.heightUnits = Number(b.dataset.units);
+      writeForm();
+      editor.setDims(customDimensions(C.opts));
+      renderProps();
+      schedule();
+      commit();
+      $('#editor-hint').textContent = `Caja subida a ${fmt(C.opts.heightUnits * HEIGHT_UNIT)} mm para que quepa la profundidad de «${s.name || SHAPE_TYPES[s.type]}».`;
+    }
+  });
 
   propsBox.addEventListener('input', (e) => {
     const el = e.target;
@@ -614,6 +663,8 @@ export function initCustom({ state, viewer, worker, save, isActive, fmt, downloa
   function schedule() {
     applyAutoDepths();
     syncHints();
+    const cur = C.shapes.find((x) => x.id === selected);
+    if (cur) renderDepthMax(cur);
     save();
     clearTimeout(timer);
     timer = setTimeout(build, 200);

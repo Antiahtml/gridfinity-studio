@@ -9,7 +9,9 @@
 // Mientras se arrastra, el editor congela la escala (`k`) y el lienzo (`vb`)
 // para que esa regla no cambie bajo el dedo.
 
-import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt, mountHeight, mountDiameter, lensGaps, LENS_GAPS } from './core/photo.js';
+import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt, mountHeight, mountDiameter, lensGaps, LENS_GAPS, bodyBulges, bulgedOutline, hasBulge, frontRecess, cameraLensSections } from './core/photo.js';
+
+const pathOf = (pts) => `M${pts.map(([x, y]) => `${n(x)} ${n(y)}`).join(' L')} Z`;
 
 const f1 = (v) => (Math.round(v * 10) / 10).toLocaleString('es-ES');
 const n = (v) => Math.round(v * 100) / 100;
@@ -176,7 +178,14 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
   const fBodyTop = fy + ph * k;
   const fmX = fx + (w / 2 + mx) * k; // montura (vista de frente)
   let front = `<text class="view-title" x="${n(fx + w * k / 2)}" y="18">Vista frontal</text>`;
-  front += `<rect class="part${act('w', 'h')}" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(w * k)}" height="${n((h - ph) * k)}" rx="${n(r)}"/>`;
+  const bulge = bodyBulges(s);
+  const bulgeAct = act('cf', 'cb', 'cl', 'cr', 'ct');
+  if (bulge.t > 0) {
+    // de frente, la parte de arriba curvada (la base, plana)
+    const bh = h - ph;
+    const pts = bulgedOutline(w, bh, Math.min(v('r'), 10), { b: bulge.t }).map(([x, y]) => [fx + (w / 2 + x) * k, fBodyTop + (bh / 2 - y) * k]);
+    front += `<path class="part${act('w', 'h')}${bulgeAct}" d="${pathOf(pts)}"/>`;
+  } else front += `<rect class="part${act('w', 'h')}" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(w * k)}" height="${n((h - ph) * k)}" rx="${n(r)}"/>`;
   if (hasGrip) front += `<rect class="part grip${act('gw', 'gd')}" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(gw * k)}" height="${n((h - ph) * k)}" rx="${n(r)}"/>`;
   if (hasHump) front += `<rect class="part${act('pw', 'ph')}" x="${n(fmX - pw * k / 2)}" y="${n(fy)}" width="${n(pw * k)}" height="${n(ph * k + r + 2)}" rx="${n(Math.min(r, 4))}"/>`;
   const mountD = mountDiameter(s);
@@ -213,27 +222,59 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
   // ---- vista desde arriba (la trasera arriba, el frontal y el objetivo hacia abajo) ----
   const tx = fx;
   const ty = fy + h * k + 104 + wheelOut * k;
-  const back = ty, frontFace = ty + bd * k;
+  const back = ty, bodyFront = ty + bd * k, frontFace = ty + (bd - frontRecess(s, mx)) * k; // la cara, donde va el objetivo
   const tmX = tx + (w / 2 + mx) * k;
   let top = `<text class="view-title" x="${n(tx + w * k / 2)}" y="${n(ty - 38)}">Vista desde arriba</text>`;
-  top += `<rect class="part${act('w', 'bd')}" x="${n(tx)}" y="${n(back)}" width="${n(w * k)}" height="${n(bd * k)}" rx="${n(r)}"/>`;
+  if (bulge.f > 0 || bulge.b > 0 || bulge.l > 0 || bulge.r > 0) {
+    // desde arriba: la trasera arriba (+y local) y el frontal abajo (−y local)
+    const pts = bulgedOutline(w, bd, Math.min(v('r'), 10), bulge).map(([x, y]) => [tx + (w / 2 + x) * k, back + (bd / 2 - y) * k]);
+    top += `<path class="part${act('w', 'bd')}${bulgeAct}" d="${pathOf(pts)}"/>`;
+  } else top += `<rect class="part${act('w', 'bd')}" x="${n(tx)}" y="${n(back)}" width="${n(w * k)}" height="${n(bd * k)}" rx="${n(r)}"/>`;
+  if (hasBulge(bulge)) {
+    // la medida máxima, en trazo fino, para ver cuánto entra cada cara
+    top += `<rect class="bulge-box" x="${n(tx)}" y="${n(back)}" width="${n(w * k)}" height="${n(bd * k)}"/>`;
+    if (bulge.t > 0) front += `<rect class="bulge-box" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(w * k)}" height="${n((h - ph) * k)}"/>`;
+  }
   if (hasGrip) top += `<rect class="part grip${act('gw', 'gd')}" x="${n(tx)}" y="${n(back)}" width="${n(gw * k)}" height="${n(gd * k)}" rx="${n(r)}"/>`;
-  if (hasLens) top += `<rect class="part lens${act('ld', 'll')}" x="${n(tmX - ld * k / 2)}" y="${n(frontFace - 2)}" width="${n(ld * k)}" height="${n(ll * k + 2)}" rx="2"/>`;
+  const lsecs = cameraLensSections(s);
+  const multi = lsecs.length > 1;
+  if (hasLens) {
+    // cada tramo del objetivo, de la montura hacia delante
+    let yy = frontFace;
+    lsecs.forEach((sec, i) => {
+      const a = act('ld', 'll', `ls${i}.d`, `ls${i}.len`);
+      top += `<rect class="part lens${a}" data-lsec="${i}" x="${n(tmX - sec.d * k / 2)}" y="${n(yy - (i ? 0 : 2))}" width="${n(sec.d * k)}" height="${n(sec.len * k + (i ? 0 : 2))}" rx="2"/>`;
+      yy += sec.len * k;
+    });
+  }
   const screenX = tx + ((hasGrip ? gw : 0) + (w - (hasGrip ? gw : 0)) / 2) * k;
   top += `<text class="side-label" x="${n(screenX)}" y="${n(back + 13)}">pantalla</text>`;
   // C a la derecha (la empuñadura y su cota D quedan a la izquierda)
-  top += dim(tx + w * k, back, tx + w * k, frontFace, 16 + so + sto, f1(bd), L('bd'));
-  knobs += knob(screenX, frontFace, 'bd', 'y', back, 1, 1 / k, 'Arrastra para cambiar el fondo del cuerpo (C)');
+  top += dim(tx + w * k, back, tx + w * k, bodyFront, 16 + so + sto, f1(bd), L('bd'));
+  knobs += knob(screenX, bodyFront, 'bd', 'y', back, 1, 1 / k, 'Arrastra para cambiar el fondo del cuerpo (C)');
   if (hasGrip) {
     top += dim(tx, back, tx, back + gd * k, -18 - so - sto, f1(gd), L('gd'));
     top += dim(tx, back, tx + gw * k, back, -14, f1(gw), L('gw'));
     knobs += knob(tx + gw * k / 2, back + gd * k, 'gd', 'y', back, 1, 1 / k, 'Arrastra para cambiar el fondo con empuñadura (D)');
     knobs += knob(tx + gw * k, back + gd * k / 2, 'gw', 'x', tx, 1, 1 / k, 'Arrastra para cambiar el ancho de la empuñadura (E)');
   }
-  if (hasLens) {
+  if (hasLens && !multi) {
     top += dim(tmX - ld * k / 2, frontFace + ll * k, tmX + ld * k / 2, frontFace + ll * k, 18, f1(ld), L('ld'));
     top += dim(tmX + ld * k / 2, frontFace, tmX + ld * k / 2, frontFace + ll * k, 16, f1(ll), L('ll'));
     knobs += knob(tmX, frontFace + ll * k, 'll', 'y', frontFace, 1, 1 / k, 'Arrastra para cambiar el largo del objetivo (J)');
+  } else if (hasLens) {
+    // por tramos: el Ø de cada uno a la izquierda, su largo a la derecha y el total (J) más allá
+    const half = ld * k / 2;
+    let yy = frontFace;
+    lsecs.forEach((sec, i) => {
+      const y1 = yy + sec.len * k;
+      const Ls = (key, label) => ({ edit: `ls${i}.${key}`, label: `Tramo ${i + 1} del objetivo: ${label}`, active: focus === `ls${i}.${key}` });
+      top += chip(tmX - half - 8, (yy + y1) / 2 + 4, 'end', `Ø ${f1(sec.d)}`, Ls('d', 'diámetro'));
+      top += dim(tmX + half, yy, tmX + half, y1, 12, f1(sec.len), Ls('len', 'largo'));
+      knobs += knob(tmX + sec.d * k / 2, (yy + y1) / 2, `ls${i}.d`, 'x', tmX, 1, 2 / k, `Arrastra para cambiar el diámetro del tramo ${i + 1}`);
+      yy = y1;
+    });
+    top += dim(tmX + half, frontFace, tmX + half, frontFace + ll * k, 64, f1(ll), L('ll'));
   }
   // ---- añadidos ----
   const Xf = (x) => fx + (w / 2 + x) * k; // vista frontal

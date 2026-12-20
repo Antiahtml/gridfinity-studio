@@ -8,6 +8,29 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 const PIECE_COLORS = [0xe8833a, 0x3f8fd2, 0x55a868, 0xc9a227, 0x9b6fc4, 0xd25a6c];
 const SPACER_COLOR = 0x9aa1aa;
 
+/**
+ * Cuerpo de cámara abombado: una caja muy subdividida cuyas caras se curvan
+ * (parábolas que entran en los extremos, como bulgedOutline). Se construye de
+ * pie y, si va tumbada, se gira (el frontal mirando arriba).
+ */
+function bulgedBox(p) {
+  const { f = 0, b = 0, l = 0, r = 0, t = 0 } = p.bulge;
+  const geo = new THREE.BoxGeometry(p.sx, p.sy, p.sz, 28, 20, 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const u = (2 * x) / p.sx, v = (2 * y) / p.sy, w = (2 * z) / p.sz;
+    const sx = x < 0 ? l : r, sy = y < 0 ? f : b;
+    pos.setXYZ(i,
+      x - Math.sign(x) * sx * v * v * Math.abs(u),
+      y - Math.sign(y) * sy * u * u * Math.abs(v),
+      z - (z > 0 ? t * u * u * w : 0));
+  }
+  geo.computeVertexNormals();
+  if (p.lying) geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
 export class Viewer {
   constructor(container) {
     this.container = container;
@@ -166,7 +189,7 @@ export class Viewer {
 
     this.drawerBox = box;
     // el encuadre cuenta también lo que sobresalen los objetos
-    const top = (p) => p.z + (p.kind === 'box' ? p.sz : p.axis === 'z' ? p.len : p.d) / 2;
+    const top = (p) => p.z + (p.kind === 'box' ? (p.lying ? p.sy : p.sz) : p.axis === 'z' ? p.len : p.d) / 2;
     this.boxHeight = Math.max(box.z, ...ghosts.flatMap((g) => g.parts.map(top)));
     if (key !== this.lastBoundsKey) {
       this.lastBoundsKey = key;
@@ -197,7 +220,9 @@ export class Viewer {
       const item = new THREE.Group();
       for (const p of g.parts) {
         let geo;
-        if (p.kind === 'box') {
+        if (p.kind === 'box' && p.bulge) {
+          geo = bulgedBox(p);
+        } else if (p.kind === 'box') {
           geo = new RoundedBoxGeometry(p.sx, p.sy, p.sz, 3, Math.max(0, Math.min(p.r, p.sx / 2, p.sy / 2, p.sz / 2) - 0.01));
         } else {
           geo = new THREE.CylinderGeometry(p.d / 2, p.d / 2, p.len, 40); // a lo largo de y
