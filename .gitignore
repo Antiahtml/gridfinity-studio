@@ -4,3 +4,7 @@ dist
 .DS_Store
 *.stl
 *.3mf
+
+# capturas de referencia de otra web: solo para estudio interno, no se publican
+docs/reference-analysis/screenshots/abstract-*
+docs/reference-analysis/screenshots/mix-*

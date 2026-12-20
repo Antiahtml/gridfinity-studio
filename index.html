@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gridfinity Studio</title>
     <meta name="description" content="Generador de rejillas Gridfinity a medida de tu cajón, divididas para tu impresora 3D." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8833a'/%3E%3Cpath d='M8 8h7v7H8zM17 8h7v7h-7zM8 17h7v7H8zM17 17h7v7h-7z' fill='%23fff'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232d6a55'/%3E%3Cpath d='M8 8h7v7H8zM17 8h7v7h-7zM8 17h7v7H8zM17 17h7v7h-7z' fill='%23fff'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -486,9 +486,14 @@
         <div class="viewer-toolbar">
           <button type="button" id="view-iso" title="Vista en perspectiva">3D</button>
           <button type="button" id="view-top" title="Vista desde arriba">Planta</button>
+          <button type="button" id="view-front" title="Vista de frente">Frente</button>
           <label class="toggle" data-panel="baseplate"><input type="checkbox" id="explode" checked /> Separar piezas</label>
           <label class="toggle" data-panel="custom" title="Muestra las medidas de la caja y de cada hueco"><input type="checkbox" id="show-dims" /> Medidas</label>
           <label class="toggle when-preset-mode" data-panel="custom" title="Dibuja lo que se guarda semitransparente dentro de la caja"><input type="checkbox" id="show-ghosts" checked /> <span class="when-hdd-mode">Ver discos</span><span class="when-photo-mode">Ver cámaras y objetivos</span></label>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <button type="button" id="view-hq" aria-pressed="false" title="Alta calidad: con la vista quieta se dibuja a más resolución y los bordes salen limpios. Usa más la tarjeta gráfica">HQ</button>
+          <button type="button" id="view-png" title="Guarda una imagen PNG de la vista 3D, a doble resolución (sin las etiquetas)">Imagen</button>
+          <button type="button" id="view-video" title="Graba un vídeo de 6 segundos con la cámara dando una vuelta a la pieza">Vídeo</button>
         </div>
         <div id="status" class="status" hidden>Generando…</div>
         <div id="error" class="error" hidden></div>

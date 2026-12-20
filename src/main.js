@@ -8,6 +8,7 @@ import { strToU8, zipSync } from 'fflate';
 import { toSTL, to3MF, normalizePositions } from './core/export.js';
 import { initBins } from './bins-ui.js';
 import { initCustom } from './custom-ui.js';
+import { initSections } from './sections.js';
 
 const STORAGE_KEY = 'gridfinity-studio:baseplate:v1';
 
@@ -132,6 +133,7 @@ function save() {
 }
 
 function scheduleBuild() {
+  viewer.setBed({ x: state.layout.bedX, y: state.layout.bedY });
   clearTimeout(timer);
   timer = setTimeout(build, 180);
 }
@@ -324,9 +326,46 @@ $('#pad-to-back').addEventListener('click', () => {
 });
 
 // ---------- visor ----------
-$('#view-iso').addEventListener('click', () => viewer.fit('iso'));
-$('#view-top').addEventListener('click', () => viewer.fit('top'));
+$('#view-iso').addEventListener('click', () => viewer.fit('iso', true));
+$('#view-top').addEventListener('click', () => viewer.fit('top', true));
+$('#view-front').addEventListener('click', () => viewer.fit('front', true));
 $('#explode').addEventListener('change', (e) => viewer.setExplode(e.target.checked ? 8 : 0));
+const hqButton = $('#view-hq');
+const setHQ = (on) => {
+  hqButton.setAttribute('aria-pressed', String(on));
+  viewer.setHQ(on);
+  try { localStorage.setItem('gridfinity-hq', on ? '1' : '0'); } catch { /* sin almacenamiento */ }
+};
+try { setHQ(localStorage.getItem('gridfinity-hq') === '1'); } catch { setHQ(false); }
+hqButton.addEventListener('click', () => setHQ(hqButton.getAttribute('aria-pressed') !== 'true'));
+const videoButton = $('#view-video');
+videoButton.addEventListener('click', async () => {
+  const names = { baseplate: 'rejilla', bins: 'caja', custom: 'caja-a-medida' };
+  videoButton.disabled = true;
+  const label = videoButton.textContent;
+  try {
+    const { blob, ext } = await viewer.recordTurntable({
+      onProgress: (k) => { videoButton.textContent = `Grabando ${Math.round(k * 100)} %`; },
+    });
+    download(blob, `gridfinity-${names[state.tab] ?? 'vista'}.${ext}`, blob.type);
+  } catch (err) {
+    $('#error').textContent = `No se pudo grabar el vídeo: ${err.message}`;
+    $('#error').hidden = false;
+  } finally {
+    videoButton.textContent = label;
+    videoButton.disabled = false;
+  }
+});
+$('#view-png').addEventListener('click', async () => {
+  const names = { baseplate: 'rejilla', bins: 'caja', custom: 'caja-a-medida' };
+  try {
+    const blob = await viewer.capture();
+    download(blob, `gridfinity-${names[state.tab] ?? 'vista'}.png`, 'image/png');
+  } catch (err) {
+    $('#error').textContent = `No se pudo guardar la imagen: ${err.message}`;
+    $('#error').hidden = false;
+  }
+});
 
 // ---------- pestañas ----------
 const bins = initBins({
@@ -389,6 +428,8 @@ for (const b of document.querySelectorAll('.tab[data-tab]')) {
   b.addEventListener('click', () => setTab(b.dataset.tab));
 }
 
+initSections();
 writeForm();
+viewer.setBed({ x: state.layout.bedX, y: state.layout.bedY });
 build();
 setTab(state.tab);
