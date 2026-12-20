@@ -132,3 +132,25 @@ test('objetivo montado por tramos: huella, 3D y guardado', async () => {
   // sin tramos, sigue el objetivo sencillo de siempre
   assert.deepEqual(cameraLensSections(cam({ ld: 50, ll: 30 })), [{ d: 50, len: 30 }]);
 });
+
+test('forma del cuerpo con medidas de pie de rey (lo que mide en los extremos)', async () => {
+  const { bodyCaliper, setBodyCaliper } = await import('../src/core/photo.js');
+  const s = cam({ w: 140, h: 100, bd: 50, ph: 0, pw: 0 });
+  assert.deepEqual(bodyCaliper(s), { we: 140, ds: 50, he: 100 });
+  // 128 de ancho en los extremos: 6 por cada lado
+  setBodyCaliper(s, 'we', 128, 'both');
+  assert.deepEqual([s.cl, s.cr], [6, 6]);
+  setBodyCaliper(s, 'we', 128, 'left');
+  assert.deepEqual([s.cl, s.cr], [12, undefined]);
+  // 44 de fondo junto a los lados, solo la cara delantera curva
+  setBodyCaliper(s, 'ds', 44, 'front');
+  assert.deepEqual([s.cf, s.cb], [6, undefined]);
+  setBodyCaliper(s, 'ds', 44, 'both');
+  assert.deepEqual([s.cf, s.cb], [3, 3]);
+  setBodyCaliper(s, 'he', 92);
+  assert.equal(s.ct, 8);
+  assert.deepEqual(bodyCaliper(s), { we: 128, ds: 44, he: 92 });
+  // igual a lo más gordo: cara recta
+  setBodyCaliper(s, 'he', 100);
+  assert.equal(s.ct, undefined);
+});

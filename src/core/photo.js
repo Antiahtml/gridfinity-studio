@@ -114,6 +114,51 @@ export function frontRecess(s, x) {
   return w ? bodyBulges(s).f * Math.min(1, ((2 * x) / w) ** 2) : 0;
 }
 
+/**
+ * La forma del cuerpo en medidas de pie de rey: lo que mide la cámara en sus
+ * extremos (A, B y C son lo que mide en lo más gordo).
+ *   we: ancho junto a la cara delantera y la trasera
+ *   ds: fondo junto a los laterales
+ *   he: alto del cuerpo en los extremos (sin el visor)
+ */
+export const BODY_CALIPER = {
+  we: { name: 'Ancho en los extremos', help: 'Ancho de la cámara medido junto a la cara delantera (o la trasera), donde los lados ya se han curvado.' },
+  ds: { name: 'Fondo en los laterales', help: 'Fondo de la cámara medido junto al lado izquierdo o el derecho, donde las caras ya se han curvado.' },
+  he: { name: 'Alto en los extremos', help: 'Alto del cuerpo (sin el visor) medido junto a un lateral, si la parte de arriba es curva.' },
+};
+
+export function bodyCaliper(s) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0), bd = Math.max(0, Number(s.bd) || 0);
+  const ph = Math.min(Math.max(0, Number(s.ph) || 0), h * 0.6);
+  const b = bodyBulges(s);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { we: r1(w - b.l - b.r), ds: r1(bd - b.f - b.b), he: r1(h - ph - b.t) };
+}
+
+/**
+ * Da forma al cuerpo a partir de una medida de pie de rey. `split` dice qué
+ * caras se curvan: para el ancho, 'both' | 'left' | 'right'; para el fondo,
+ * 'front' | 'back' | 'both'.
+ */
+export function setBodyCaliper(s, key, v, split) {
+  const w = Math.max(0, Number(s.w) || 0), h = Math.max(0, Number(s.h) || 0), bd = Math.max(0, Number(s.bd) || 0);
+  const ph = Math.min(Math.max(0, Number(s.ph) || 0), h * 0.6);
+  const r1 = (x) => Math.round(Math.max(0, x) * 10) / 10;
+  const put = (k, x) => { if (x > 0) s[k] = r1(x); else delete s[k]; };
+  if (key === 'we') {
+    const diff = Math.min(Math.max(0, w - v), w * (split === 'both' || !split ? 0.9 : 0.45));
+    put('cl', split === 'right' ? 0 : split === 'left' ? diff : diff / 2);
+    put('cr', split === 'left' ? 0 : split === 'right' ? diff : diff / 2);
+  } else if (key === 'ds') {
+    const diff = Math.min(Math.max(0, bd - v), bd * (split === 'both' ? 0.9 : 0.45));
+    put('cf', split === 'back' ? 0 : split === 'front' ? diff : diff / 2);
+    put('cb', split === 'front' ? 0 : split === 'back' ? diff : diff / 2);
+  } else if (key === 'he') {
+    put('ct', Math.min(Math.max(0, h - ph - v), (h - ph) * 0.45));
+  }
+  return s;
+}
+
 export const hasBulge = (b) => b.f > 0 || b.b > 0 || b.l > 0 || b.r > 0 || (b.t ?? 0) > 0;
 
 /**

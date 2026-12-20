@@ -582,13 +582,19 @@ body[data-cmode='photo'] .editor-pane, body[data-cmode='hdd'] .editor-pane { bac
 .plan .knob { fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: ew-resize; touch-action: none; }
 .plan .knob-y { cursor: ns-resize; }
 .plan .knob:hover { fill: var(--accent); }
+.plan .knob:is([data-handle='cf'], [data-handle='cb'], [data-handle='cl'], [data-handle='cr'], [data-handle='ct']) { stroke: #7a4fd6; stroke-width: 2.4; }
+.plan .knob:is([data-handle='cf'], [data-handle='cb'], [data-handle='cl'], [data-handle='cr'], [data-handle='ct']):hover { fill: #7a4fd6; }
+.ws-bulge .seg { margin: -2px 0 10px; }
 .ws-canvas.is-dragging .knob { cursor: grabbing; }
 .ws-canvas.is-dragging .plan .chip { pointer-events: none; }
 .ws-canvas[data-tool='split'] .section { cursor: crosshair; }
 .ws-canvas[data-tool='split'] .section:hover { fill: #e3f0ff; stroke: #2f6fdb; }
 .ws-canvas[data-tool='erase'] .section { cursor: not-allowed; }
 .ws-canvas[data-tool='erase'] .section:hover { fill: #ffe1e1; stroke: #d33; }
-.ws-canvas:not([data-tool='edit']) .knob, .ws-canvas:not([data-tool='edit']) .chip.editable { opacity: 0.35; pointer-events: none; }
+.ws-canvas:not([data-tool='edit']):not([data-tool='shape']) .knob, .ws-canvas:not([data-tool='edit']):not([data-tool='shape']) .chip.editable { opacity: 0.35; pointer-events: none; }
+/* «Dar forma»: solo se tocan los tiradores de las caras y las medidas de los extremos */
+.ws-canvas[data-tool='shape'] .knob:not([data-handle='cf'], [data-handle='cb'], [data-handle='cl'], [data-handle='cr'], [data-handle='ct']),
+.ws-canvas[data-tool='shape'] .chip.editable:not([data-edit='we'], [data-edit='ds'], [data-edit='he']) { opacity: 0.35; pointer-events: none; }
 
 @media (max-width: 760px) {
   .choice-grid { grid-template-columns: 1fr; }

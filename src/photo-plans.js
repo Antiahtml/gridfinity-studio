@@ -9,7 +9,7 @@
 // Mientras se arrastra, el editor congela la escala (`k`) y el lienzo (`vb`)
 // para que esa regla no cambie bajo el dedo.
 
-import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt, mountHeight, mountDiameter, lensGaps, LENS_GAPS, bodyBulges, bulgedOutline, hasBulge, frontRecess, cameraLensSections } from './core/photo.js';
+import { lensSections, CAMERA_FIELDS, ACCESSORY_TYPES, cameraAccessories, accessoryBase, usesSaddles, lensSaddles, lensStops, lensDiameterAt, mountHeight, mountDiameter, lensGaps, LENS_GAPS, bodyBulges, bulgedOutline, hasBulge, frontRecess, cameraLensSections, bodyCaliper, BODY_CALIPER } from './core/photo.js';
 
 const pathOf = (pts) => `M${pts.map(([x, y]) => `${n(x)} ${n(y)}`).join(' L')} Z`;
 
@@ -151,7 +151,7 @@ export function lensPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed }
  * Plano de una cámara: vista frontal y vista desde arriba, con cotas A–J.
  * @returns {{svg:string, k:number, vb:[number,number]}}
  */
-export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed } = {}) {
+export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed, shapeMode = false } = {}) {
   const v = (key) => Math.max(0, Number(s[key]) || 0);
   const w = v('w'), h = v('h'), bd = v('bd'), gd = v('gd'), gw = Math.min(v('gw'), w);
   const pw = Math.min(v('pw'), w), ph = Math.min(v('ph'), h * 0.6), ld = v('ld'), ll = v('ll');
@@ -221,10 +221,11 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
 
   // ---- vista desde arriba (la trasera arriba, el frontal y el objetivo hacia abajo) ----
   const tx = fx;
-  const ty = fy + h * k + 104 + wheelOut * k;
+  const showWe = shapeMode || bulge.l > 0 || bulge.r > 0; // la medida de ancho en los extremos va encima
+  const ty = fy + h * k + 104 + wheelOut * k + (showWe ? 24 : 0);
   const back = ty, bodyFront = ty + bd * k, frontFace = ty + (bd - frontRecess(s, mx)) * k; // la cara, donde va el objetivo
   const tmX = tx + (w / 2 + mx) * k;
-  let top = `<text class="view-title" x="${n(tx + w * k / 2)}" y="${n(ty - 38)}">Vista desde arriba</text>`;
+  let top = `<text class="view-title" x="${n(tx + w * k / 2)}" y="${n(ty - 38 - (showWe ? 24 : 0))}">Vista desde arriba</text>`;
   if (bulge.f > 0 || bulge.b > 0 || bulge.l > 0 || bulge.r > 0) {
     // desde arriba: la trasera arriba (+y local) y el frontal abajo (−y local)
     const pts = bulgedOutline(w, bd, Math.min(v('r'), 10), bulge).map(([x, y]) => [tx + (w / 2 + x) * k, back + (bd / 2 - y) * k]);
@@ -234,6 +235,30 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
     // la medida máxima, en trazo fino, para ver cuánto entra cada cara
     top += `<rect class="bulge-box" x="${n(tx)}" y="${n(back)}" width="${n(w * k)}" height="${n(bd * k)}"/>`;
     if (bulge.t > 0) front += `<rect class="bulge-box" x="${n(fx)}" y="${n(fBodyTop)}" width="${n(w * k)}" height="${n((h - ph) * k)}"/>`;
+  }
+  // ---- forma del cuerpo: lo que mide en los extremos (pie de rey) y tiradores para curvar ----
+  const cal = bodyCaliper(s);
+  const Cal = (key) => ({ edit: key, label: BODY_CALIPER[key].name, active: focus === key });
+  if (showWe) {
+    const yb = back + bulge.b * k;
+    top += dim(tx + bulge.l * k, yb, tx + (w - bulge.r) * k, yb, -(bulge.b * k) - 36, `${f1(cal.we)} en los extremos`, Cal('we'));
+  }
+  if (shapeMode || bulge.f > 0 || bulge.b > 0) {
+    const xr = tx + (w - bulge.r) * k;
+    top += dim(xr, back + bulge.b * k, xr, bodyFront - bulge.f * k, bulge.r * k + 76 + so + sto, `${f1(cal.ds)} en los lados`, Cal('ds'));
+  }
+  if (shapeMode || bulge.t > 0) {
+    front += dim(fx + w * k, fy + h * k, fx + w * k, fBodyTop + bulge.t * k, 86 + so, `${f1(cal.he)} en los extremos`, Cal('he'));
+  }
+  if (shapeMode) {
+    // cada tirador va sobre su cara, al 80 % del camino del centro al extremo: arrástralo hacia dentro para curvarla
+    const q = 0.64, kq = 1 / (k * q);
+    const xEnd = tx + 0.9 * w * k, yEnd = back + 0.9 * bd * k;
+    knobs += knob(xEnd, bodyFront - bulge.f * q * k, 'cf', 'y', bodyFront, -1, kq, 'Arrastra hacia dentro para curvar la cara delantera');
+    knobs += knob(xEnd, back + bulge.b * q * k, 'cb', 'y', back, 1, kq, 'Arrastra hacia dentro para curvar la trasera');
+    knobs += knob(tx + w * k - bulge.r * q * k, yEnd, 'cr', 'x', tx + w * k, -1, kq, 'Arrastra hacia dentro para curvar el lado derecho');
+    knobs += knob(tx + bulge.l * q * k, yEnd, 'cl', 'x', tx, 1, kq, 'Arrastra hacia dentro para curvar el lado izquierdo');
+    knobs += knob(fx + 0.9 * w * k, fBodyTop + bulge.t * q * k, 'ct', 'y', fBodyTop, 1, kq, 'Arrastra hacia abajo para curvar la parte de arriba');
   }
   if (hasGrip) top += `<rect class="part grip${act('gw', 'gd')}" x="${n(tx)}" y="${n(back)}" width="${n(gw * k)}" height="${n(gd * k)}" rx="${n(r)}"/>`;
   const lsecs = cameraLensSections(s);
@@ -369,7 +394,8 @@ export function cameraPlan(s, { focus = null, sel = null, k: kFixed, vb: vbFixed
     accKnobs += knob(outT + ok / 2, cy, `a${i}.y`, 'y', back, 1, 1 / k, 'Arrastra para moverla hacia delante o hacia atrás');
     accKnobs += knob(outT + ok / 2, cy + wk / 2, `a${i}.w`, 'y', cy, 1, 2 / k, 'Arrastra para cambiar el ancho de la tira');
   }
-  const vb = vbFixed ?? [w * k + 170 + 2 * so + 2 * 44, ty + depthTotal * k + 50];
+  const shapeDims = shapeMode || bulge.f > 0 || bulge.b > 0 || bulge.t > 0;
+  const vb = vbFixed ?? [w * k + 170 + 2 * so + 2 * 44 + (shapeDims ? 150 : 0), ty + depthTotal * k + 50];
   return { svg: `<svg class="plan" viewBox="${viewBox(vb)}" role="img" aria-label="Plano de la cámara">${accF}${front}${accBack}${top}${accT}${accDims}${knobs}${accKnobs}</svg>`, k, vb };
 }
 

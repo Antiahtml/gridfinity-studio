@@ -4,7 +4,7 @@
 
 import {
   CAMERA_TYPES, LENS_TYPES, ACCESSORY_TYPES, newAccessory, cameraAccessories, accessoryEdge, defaultCamera, defaultLens, withLensTotals,
-  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds, mountHeight, lensGaps, setLensGap, BODY_BULGES, cameraLensSections, setCameraLens,
+  defaultPhotoDepth, photoSummary, lensSections, usesSaddles, lensSaddles, defaultSaddles, SADDLE_T, stopEnds, mountHeight, lensGaps, setLensGap, BODY_BULGES, cameraLensSections, setCameraLens, bodyBulges, bodyCaliper, setBodyCaliper, BODY_CALIPER,
 } from './core/photo.js';
 import { lensPlan, cameraPlan, cameraIcon, lensIcon } from './photo-plans.js';
 import { hddIcon } from './hdd-dialog.js';
@@ -186,6 +186,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       edit: icon('<path d="M5 3l14 8-6 1.5L10 19z"/>'),
       split: icon('<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 18M8.5 15.5L20 6"/>'),
       erase: icon('<path d="M4 15l8-8 7 7-5 5H9z"/><path d="M9 19h11"/>'),
+      shape: icon('<path d="M5 6c4-2 10-2 14 0v12c-4 2-10 2-14 0z"/><circle cx="19" cy="6" r="1.8" class="fill"/>'),
       add: icon('<path d="M12 5v14M5 12h14"/>'),
       grip: icon('<rect x="3" y="6" width="18" height="12" rx="2"/><rect x="15" y="6" width="6" height="12" rx="2" class="fill"/>'),
       hump: icon('<rect x="3" y="9" width="18" height="11" rx="2"/><rect x="8" y="4" width="8" height="6" rx="1" class="fill"/>'),
@@ -202,7 +203,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
     const toolBtn = (id, label, key) => `<button type="button" class="ws-tool" data-tool="${id}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${ICONS[id]}</button>`;
     const toggleBtn = (id, label) => `<button type="button" class="ws-tool" data-toggle="${id}" title="${label}" aria-label="${label}">${ICONS[id]}</button>`;
     const tools = isCam
-      ? `${toolBtn('edit', 'Editar y mover', 'V')}${toolBtn('erase', 'Borrar un añadido', 'E')}<span class="ws-sep"></span>
+      ? `${toolBtn('edit', 'Editar y mover', 'V')}${toolBtn('shape', 'Dar forma: curvar las caras del cuerpo', 'F')}${toolBtn('erase', 'Borrar un añadido', 'E')}<span class="ws-sep"></span>
          ${toggleBtn('grip', 'Empuñadura')}${toggleBtn('hump', 'Joroba del visor')}${toggleBtn('lens', 'Objetivo montado')}
          <span class="ws-sep"></span><span class="ws-label">Añadir</span>
          ${Object.entries(ACCESSORY_TYPES).map(([t, a]) => `<button type="button" class="ws-tool" data-add-acc="${t}" title="Añadir: ${a.name}. ${a.help}" aria-label="Añadir ${a.name}">${ICONS[t]}</button>`).join('')}`
@@ -236,11 +237,14 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
         <aside class="ws-props">
           ${isCam ? '<section class="ws-lens"></section><section class="ws-acc"></section>' : ''}
           ${isCam ? `<section class="ws-bulge">
-            <h3>Forma del cuerpo <small>abombado</small></h3>
-            <p class="acc-help">Si las caras de la cámara son curvas: cuánto <b>entra</b> cada cara en sus extremos respecto a su centro (A, B y C son siempre lo más gordo). 0 = recta.</p>
-            <div class="acc-grid">${Object.entries(BODY_BULGES).map(([k, b]) => `
-              <label class="plan-field" title="${b.help}"><span>${b.name}</span><span class="input"><input type="number" step="0.5" min="0" data-bulge="${k}" value="${Number(s[k]) || 0}" aria-label="${b.label}"/><em>mm</em></span></label>`).join('')}
-            </div>
+            <h3>Forma del cuerpo <small>caras curvas</small></h3>
+            <p class="acc-help">Si la cámara es más estrecha en los extremos que en el centro: mide con el pie de rey <b>lo que mide en los extremos</b> (A, B y C son lo más gordo). O usa <b>Dar forma</b> (F) en la barra y arrastra las caras en el plano.</p>
+            <label class="plan-field" title="${BODY_CALIPER.we.help}"><span>${BODY_CALIPER.we.name} <small>(delante y detrás)</small></span><span class="input"><input type="number" step="0.5" min="1" data-cal="we"/><em>mm</em></span></label>
+            <div class="seg small" role="group" aria-label="Qué lados se curvan">${[['both', 'Los dos lados'], ['left', 'Solo izq.'], ['right', 'Solo der.']].map(([v, t]) => `<button type="button" data-split-w="${v}">${t}</button>`).join('')}</div>
+            <label class="plan-field" title="${BODY_CALIPER.ds.help}"><span>${BODY_CALIPER.ds.name}</span><span class="input"><input type="number" step="0.5" min="1" data-cal="ds"/><em>mm</em></span></label>
+            <div class="seg small" role="group" aria-label="Qué caras se curvan">${[['front', 'Delante'], ['back', 'Detrás'], ['both', 'Las dos']].map(([v, t]) => `<button type="button" data-split-d="${v}">${t}</button>`).join('')}</div>
+            <label class="plan-field" title="${BODY_CALIPER.he.help}"><span>${BODY_CALIPER.he.name} <small>(arriba curva)</small></span><span class="input"><input type="number" step="0.5" min="1" data-cal="he"/><em>mm</em></span></label>
+            <button type="button" class="link-btn" data-shape-reset>Dejar el cuerpo recto</button>
           </section>` : ''}
           <section>
             <h3>Cómo se guarda</h3>
@@ -281,6 +285,8 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       const msd = /^sd(\d+)\.(at|t)$/.exec(key);
       if (msd) return Number(s.saddles?.[Number(msd[1])]?.[msd[2]]) || 0;
       if (key === 'my') return mountHeight(s);
+      if (['we', 'ds', 'he'].includes(key)) return bodyCaliper(s)[key];
+      if (['cf', 'cb', 'cl', 'cr', 'ct'].includes(key)) return bodyBulges(s)[key[1]];
       const mls = /^ls(\d+)\.(d|len)$/.exec(key);
       if (mls) return cameraLensSections(s)[Number(mls[1])]?.[mls[2]] ?? 0;
       if (['gl', 'gr', 'gb', 'gt'].includes(key)) return Math.round(lensGaps(s)[key] * 10) / 10;
@@ -311,6 +317,20 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       }
       if (key === 'my') { s.my = Math.max(0, Math.min(Number(s.h) || 0, r(v))); return; }
       if (['gl', 'gr', 'gb', 'gt'].includes(key)) { setLensGap(s, key, v); return; }
+      if (['we', 'ds', 'he'].includes(key)) {
+        const sp = splits();
+        setBodyCaliper(s, key, v, key === 'we' ? sp.w : key === 'ds' ? sp.d : undefined);
+        return;
+      }
+      if (['cf', 'cb', 'cl', 'cr', 'ct'].includes(key)) {
+        // arrastrando una cara: lo que entra, con el mismo límite que el dibujo
+        s[key] = Math.max(0, r(v));
+        s[key] = Math.round(bodyBulges(s)[key[1]] * 10) / 10;
+        if (!s[key]) delete s[key];
+        if (key === 'cl' || key === 'cr') splitW = null;
+        if (key === 'cf' || key === 'cb') splitD = null;
+        return;
+      }
       const mls = /^ls(\d+)\.(d|len)$/.exec(key);
       if (mls) {
         const secs = cameraLensSections(s);
@@ -343,6 +363,15 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
 
     function status(text) { $('.ws-status').textContent = text; }
 
+    // qué caras se curvan al escribir una medida de los extremos (sale de la forma que ya tiene)
+    let splitW = null, splitD = null;
+    function splits() {
+      const b = bodyBulges(s);
+      const w = splitW ?? (b.l > 0 && b.r > 0 ? 'both' : b.l > 0 ? 'left' : b.r > 0 ? 'right' : 'both');
+      const d = splitD ?? (b.f > 0 && b.b > 0 ? 'both' : b.b > 0 ? 'back' : b.f > 0 ? 'front' : 'front');
+      return { w, d };
+    }
+
     /**
      * Cambia el objetivo sin moverlo de donde se midió: se quedan las distancias
      * a la izquierda y a la base (si va centrado o a la altura por defecto, sigue así).
@@ -361,7 +390,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
         if (sel !== null && !(usesSaddles(s) && s.saddles[sel])) sel = null;
         renderSupport();
       }
-      const res = (isCam ? cameraPlan : lensPlan)(s, { focus, sel, ...(frozen ?? {}) });
+      const res = (isCam ? cameraPlan : lensPlan)(s, { focus, sel, shapeMode: tool === 'shape', ...(frozen ?? {}) });
       svgBox.innerHTML = res.svg;
       if (!frozen) last = { k: res.k, vb: res.vb };
       // estado de herramientas
@@ -373,7 +402,11 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       if (isCam) {
         renderAcc();
         renderLens();
-        for (const inp of body.querySelectorAll('[data-bulge]')) if (inp !== document.activeElement) inp.value = Number(s[inp.dataset.bulge]) || 0;
+        const cal = bodyCaliper(s);
+        for (const inp of body.querySelectorAll('[data-cal]')) if (inp !== document.activeElement) inp.value = cal[inp.dataset.cal];
+        const sp = splits();
+        for (const b of body.querySelectorAll('[data-split-w]')) b.setAttribute('aria-pressed', String(b.dataset.splitW === sp.w));
+        for (const b of body.querySelectorAll('[data-split-d]')) b.setAttribute('aria-pressed', String(b.dataset.splitD === sp.d));
       }
       $('[data-act="undo"]').disabled = hi <= 0;
       $('[data-act="redo"]').disabled = hi >= hist.length - 1;
@@ -676,7 +709,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
     function setTool(t) {
       tool = t;
       canvas.dataset.tool = t;
-      status(t === 'split' ? 'Pulsa un tramo para partirlo en dos.' : t === 'erase' ? (isCam ? 'Pulsa un añadido para borrarlo.' : 'Pulsa un tramo, una silla o un tope para borrarlo.') : '');
+      status(t === 'shape' ? 'Dar forma: arrastra hacia dentro los puntos de cada cara para curvarla, o pulsa las medidas de los extremos para escribir lo que mide con el pie de rey.' : t === 'split' ? 'Pulsa un tramo para partirlo en dos.' : t === 'erase' ? (isCam ? 'Pulsa un añadido para borrarlo.' : 'Pulsa un tramo, una silla o un tope para borrarlo.') : '');
       draw();
     }
     for (const b of body.querySelectorAll('.ws-tools [data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
@@ -710,7 +743,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
     svgBox.addEventListener('click', (e) => {
       if (drag?.moved) return;
       const chipEl = e.target.closest('[data-edit]');
-      if (chipEl && tool === 'edit') { openEdit(chipEl.dataset.edit); return; }
+      if (chipEl && (tool === 'edit' || tool === 'shape')) { openEdit(chipEl.dataset.edit); return; }
       if (isCam) {
         if (e.target.closest('[data-handle]')) return;
         const accEl = e.target.closest('[data-acc]');
@@ -900,7 +933,7 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       if (isCam && sel !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeAcc(sel); return; }
       if (!isCam && sel !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeSaddle(sel); return; }
       if (isCam && sel !== null && e.key === 'Escape') { e.preventDefault(); sel = null; draw(); return; }
-      const t = { v: 'edit', s: 'split', e: 'erase' }[e.key.toLowerCase()];
+      const t = { v: 'edit', s: 'split', e: 'erase', f: 'shape' }[e.key.toLowerCase()];
       if (t && body.querySelector(`.ws-tools [data-tool="${t}"]`)) setTool(t);
     };
 
@@ -914,16 +947,39 @@ export function initPhotoDialog({ fmt, onChoose, onAdd, onUpdate, onHdd, maxDept
       if (Number.isFinite(v) && v > 0) { s.depth = v; depthTouched = true; draw(); }
     });
     $('[data-depth-auto]').addEventListener('click', () => { depthTouched = false; draw(); });
-    for (const inp of body.querySelectorAll('[data-bulge]')) {
-      const key = inp.dataset.bulge;
+    for (const inp of body.querySelectorAll('[data-cal]')) {
+      const key = inp.dataset.cal;
       inp.addEventListener('input', () => {
         const v = parseFloat(inp.value);
-        if (Number.isFinite(v)) { s[key] = Math.max(0, Math.round(v * 10) / 10); draw(); }
+        if (Number.isFinite(v) && v > 0) { setVal(key, v); draw(); }
       });
       inp.addEventListener('change', () => { record(); draw(); });
-      inp.addEventListener('focus', () => { focus = key; draw(); status(BODY_BULGES[key].help); });
+      inp.addEventListener('focus', () => { focus = key; draw(); status(BODY_CALIPER[key].help); });
       inp.addEventListener('blur', () => { if (focus === key) { focus = null; draw(); } });
     }
+    // qué caras se curvan: la medida de los extremos se mantiene, solo se reparte
+    for (const b of body.querySelectorAll('[data-split-w]')) {
+      b.addEventListener('click', () => {
+        splitW = b.dataset.splitW;
+        setBodyCaliper(s, 'we', bodyCaliper(s).we, splitW);
+        record();
+        draw();
+      });
+    }
+    for (const b of body.querySelectorAll('[data-split-d]')) {
+      b.addEventListener('click', () => {
+        splitD = b.dataset.splitD;
+        setBodyCaliper(s, 'ds', bodyCaliper(s).ds, splitD);
+        record();
+        draw();
+      });
+    }
+    body.querySelector('[data-shape-reset]')?.addEventListener('click', () => {
+      for (const k of Object.keys(BODY_BULGES)) delete s[k];
+      record();
+      draw();
+      status('Cuerpo recto otra vez.');
+    });
 
     $('[data-done]').addEventListener('click', () => {
       if (editing) closeEdit(true);
